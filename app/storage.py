@@ -221,6 +221,14 @@ class Storage:
                 (action_type, target_user, target_media_id, note, self._now()),
             )
 
+    def has_engaged(self, action_type: str, target_media_id: str) -> bool:
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM engagement_log WHERE action_type = ? AND target_media_id = ? LIMIT 1",
+                (action_type, target_media_id),
+            ).fetchone()
+            return row is not None
+
     def set_memory(self, key: str, value: str) -> None:
         with self._conn() as conn:
             conn.execute(

@@ -6,6 +6,7 @@ from app.config import Settings
 from app.market_data import TickerSnapshot, build_macro_summary, pick_spotlight_ticker
 from app.media_generator import generate_post_card
 from app.orchestrator import BotOrchestrator
+from app.publishers.x_twitter import _fit_tweet_length
 from app.storage import Storage
 
 
@@ -100,3 +101,14 @@ def test_orchestrator_daily_poll_dry_run(tmp_path: Path):
     res = orch.run_daily_chat_poll()
     assert res["status"] == "ok"
     assert len(storage.get_recent_posts()) == 1
+
+
+def test_x_tweet_formatting_and_engagement_dedup(tmp_path: Path):
+    long_text = " ".join(["THYAO yükseliş trendinde"] * 20)
+    fitted = _fit_tweet_length(long_text, limit=275)
+    assert len(fitted) <= 275
+
+    db = Storage(tmp_path / "eng.db")
+    assert not db.has_engaged("x_reply", "12345")
+    db.log_engagement("x_reply", target_user="ali", target_media_id="12345")
+    assert db.has_engaged("x_reply", "12345")

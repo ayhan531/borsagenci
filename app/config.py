@@ -14,11 +14,14 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
 
-    # Mode
+    # Mode & Platform Toggles
     dry_run: bool = True
-    publish_mode: str = "meta_graph"  # meta_graph | instagrapi | both
+    publish_mode: str = "all"  # all | meta_graph | x | instagrapi
+    enable_meta_graph: bool = True
+    enable_x: bool = True
+    enable_instagrapi: bool = False
 
-    # Meta Graph API
+    # Meta Graph API (Instagram Business + Facebook Page)
     meta_page_access_token: str = ""
     meta_page_id: str = ""
     ig_business_account_id: str = ""
@@ -26,7 +29,14 @@ class Settings(BaseSettings):
     meta_app_secret: str = ""
     public_base_url: str = "http://localhost:8000"
 
-    # Unofficial Instagrapi
+    # X / Twitter Official API v2 (OAuth 1.0a User Context)
+    x_api_key: str = ""
+    x_api_secret: str = ""
+    x_access_token: str = ""
+    x_access_token_secret: str = ""
+    x_bearer_token: str = ""
+
+    # Unofficial Instagrapi (Optional)
     ig_username: str = ""
     ig_password: str = ""
     ig_2fa_seed: str = ""
@@ -34,7 +44,6 @@ class Settings(BaseSettings):
     # Persona & Market
     persona_name: str = "Mert (BorsaGenç)"
     timezone: str = "Europe/Istanbul"
-    # BIST + FX + Emtia + Kripto comprehensive watchlist
     watchlist: str = (
         "XU100.IS,THYAO.IS,ASELS.IS,GARAN.IS,AKBNK.IS,EREGL.IS,KCHOL.IS,BIMAS.IS,"
         "USDTRY=X,EURTRY=X,DX-Y.NYB,"
@@ -49,7 +58,7 @@ class Settings(BaseSettings):
     enable_auto_engagement: bool = False
 
     # Persistence & Cleanup
-    database_url: str = ""  # Optional PostgreSQL URL for Render persistent state
+    database_url: str = ""
     media_retention_hours: int = 48
 
     # Server

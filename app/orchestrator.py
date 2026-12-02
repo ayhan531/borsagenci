@@ -17,6 +17,7 @@ from app.publishers import (
     DryRunPublisher,
     InstagrapiPublisher,
     MetaGraphPublisher,
+    XTwitterPublisher,
 )
 from app.storage import Storage
 
@@ -44,7 +45,11 @@ class BotOrchestrator:
 
         pubs: List[BasePublisher] = []
         mode = self.settings.publish_mode.lower()
-        if mode in ("meta_graph", "both"):
+        use_meta = self.settings.enable_meta_graph or mode in ("all", "meta_graph", "both")
+        use_x = self.settings.enable_x or mode in ("all", "x")
+        use_ig_unofficial = self.settings.enable_instagrapi or mode in ("instagrapi", "both")
+
+        if use_meta and self.settings.meta_page_access_token:
             pubs.append(
                 MetaGraphPublisher(
                     access_token=self.settings.meta_page_access_token,
@@ -53,7 +58,18 @@ class BotOrchestrator:
                     public_base_url=self.settings.public_base_url,
                 )
             )
-        if mode in ("instagrapi", "both"):
+        if use_x and self.settings.x_api_key and self.settings.x_access_token:
+            pubs.append(
+                XTwitterPublisher(
+                    api_key=self.settings.x_api_key,
+                    api_secret=self.settings.x_api_secret,
+                    access_token=self.settings.x_access_token,
+                    access_token_secret=self.settings.x_access_token_secret,
+                    bearer_token=self.settings.x_bearer_token,
+                    max_daily_replies=self.settings.max_daily_comments,
+                )
+            )
+        if use_ig_unofficial and self.settings.ig_username and self.settings.ig_password:
             pubs.append(
                 InstagrapiPublisher(
                     username=self.settings.ig_username,
@@ -66,7 +82,6 @@ class BotOrchestrator:
         return pubs or [DryRunPublisher()]
 
     def cleanup_old_media(self) -> int:
-        """Delete generated PNG/MP4 files older than retention window to prevent disk bloat."""
         cutoff = time.time() - (self.settings.media_retention_hours * 3600)
         removed = 0
         for p in self.settings.output_dir.glob("*"):
@@ -89,7 +104,7 @@ class BotOrchestrator:
         return next_cat
 
     def run_storyline_step(self, as_reel: bool = False) -> Dict:
-        """Advance an active 4-step storyline arc or start a new one across BIST/Crypto/Emtia/FX."""
+        """Advance an active 4-step storyline arc or start a new one across IG, FB, and X."""
         self.cleanup_old_media()
         headlines = fetch_market_headlines()
         snapshots = scan_market(self.settings.watchlist_tickers)
@@ -176,29 +191,31 @@ class BotOrchestrator:
 
         results = []
         for pub in self.publishers:
+            text_for_pub = (post.x_text or post.caption) if isinstance(pub, XTwitterPublisher) else post.caption
             if as_reel:
                 mp4 = image_to_reel_mp4(story_img)
                 if mp4:
-                    res = pub.publish_reel(mp4, post.caption)
+                    res = pub.publish_reel(mp4, text_for_pub)
                     self.storage.log_post(
-                        "reel", res.platform, post.caption, "ok" if res.success else "error",
+                        "reel", res.platform, text_for_pub, "ok" if res.success else "error",
                         arc_id=arc_id, ticker=spotlight.ticker, media_path=str(mp4), remote_id=res.remote_id
                     )
                     results.append(res.__dict__)
                     continue
 
-            res = pub.publish_feed_photo(feed_img, post.caption)
+            res = pub.publish_feed_photo(feed_img, text_for_pub)
             self.storage.log_post(
-                "feed", res.platform, post.caption, "ok" if res.success else "error",
+                "feed", res.platform, text_for_pub, "ok" if res.success else "error",
                 arc_id=arc_id, ticker=spotlight.ticker, media_path=str(feed_img), remote_id=res.remote_id
             )
             results.append(res.__dict__)
 
-            story_res = pub.publish_story(story_img)
-            self.storage.log_post(
-                "story", story_res.platform, post.headline, "ok" if story_res.success else "error",
-                arc_id=arc_id, ticker=spotlight.ticker, media_path=str(story_img), remote_id=story_res.remote_id
-            )
+            if not isinstance(pub, XTwitterPublisher):
+                story_res = pub.publish_story(story_img)
+                self.storage.log_post(
+                    "story", story_res.platform, post.headline, "ok" if story_res.success else "error",
+                    arc_id=arc_id, ticker=spotlight.ticker, media_path=str(story_img), remote_id=story_res.remote_id
+                )
 
         return {
             "status": "ok",
@@ -210,7 +227,7 @@ class BotOrchestrator:
         }
 
     def run_daily_chat_poll(self) -> Dict:
-        """Publish a cross-market (BIST + FX + Emtia + Crypto) community chat or poll."""
+        """Publish a cross-market community chat or interactive poll across IG, FB, and X."""
         headlines = fetch_market_headlines()
         snapshots = scan_market(self.settings.watchlist_tickers)
         macro_summary = build_macro_summary(snapshots)
@@ -227,7 +244,10 @@ class BotOrchestrator:
         )
         results = []
         for pub in self.publishers:
-            res = pub.publish_story(card, post.caption)
+            if isinstance(pub, XTwitterPublisher):
+                res = pub.publish_story(card, post.x_text or post.caption, poll_options=post.poll_options)
+            else:
+                res = pub.publish_story(card, post.caption)
             self.storage.log_post(
                 "poll_story", res.platform, post.caption, "ok" if res.success else "error",
                 media_path=str(card), remote_id=res.remote_id
@@ -236,7 +256,7 @@ class BotOrchestrator:
         return {"status": "ok", "type": "chat_poll", "macro_summary": macro_summary, "results": results}
 
     def run_engagement(self) -> Dict:
-        """Run safe, rate-limited comment replies / engagement if enabled."""
+        """Run safe, rate-limited comment/mention replies across configured platforms."""
         if not self.settings.enable_auto_engagement:
             return {"status": "disabled", "reason": "ENABLE_AUTO_ENGAGEMENT is false"}
         summary = []

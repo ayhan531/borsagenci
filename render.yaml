@@ -11,7 +11,13 @@ services:
       - key: DRY_RUN
         value: "true"
       - key: PUBLISH_MODE
-        value: "meta_graph"
+        value: "all"
+      - key: ENABLE_META_GRAPH
+        value: "true"
+      - key: ENABLE_X
+        value: "true"
+      - key: ENABLE_AUTO_ENGAGEMENT
+        value: "true"
       - key: PUBLIC_BASE_URL
         sync: false
       - key: META_PAGE_ACCESS_TOKEN
@@ -20,9 +26,15 @@ services:
         sync: false
       - key: IG_BUSINESS_ACCOUNT_ID
         sync: false
-      - key: IG_USERNAME
+      - key: X_API_KEY
         sync: false
-      - key: IG_PASSWORD
+      - key: X_API_SECRET
+        sync: false
+      - key: X_ACCESS_TOKEN
+        sync: false
+      - key: X_ACCESS_TOKEN_SECRET
+        sync: false
+      - key: X_BEARER_TOKEN
         sync: false
       - key: ADMIN_TOKEN
         generateValue: true

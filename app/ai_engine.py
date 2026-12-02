@@ -1,7 +1,7 @@
 import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -23,7 +23,9 @@ class GeneratedPost:
     subtext: str
     caption: str
     stage: str
+    x_text: str = ""
     poll_question: str = ""
+    poll_options: List[str] = field(default_factory=list)
 
 
 class GroqAIEngine:
@@ -53,7 +55,7 @@ class GroqAIEngine:
                         {"role": "user", "content": user_prompt},
                     ],
                     "temperature": 0.78,
-                    "max_tokens": 850,
+                    "max_tokens": 900,
                 }
                 if json_mode:
                     payload["response_format"] = {"type": "json_object"}
@@ -75,8 +77,8 @@ class GroqAIEngine:
     def _system_prompt(self) -> str:
         return (
             f"Sen '{self.persona_name}' adında, Borsa İstanbul (BIST), Döviz (FX), Emtia (Altın/Gümüş/Petrol) ve "
-            "Kripto (BTC/ETH/SOL) piyasalarını bir bütün olarak okuyan, takipçi topluluğuna samimi ve mantıklı "
-            "yorumlar yapan gerçekçi bir piyasa yorumcususun.\n"
+            "Kripto (BTC/ETH/SOL) piyasalarını bir bütün olarak okuyan, Instagram, Facebook ve X (Twitter) topluluğuna "
+            "samimi ve mantıklı yorumlar yapan gerçekçi bir piyasa yorumcususun.\n"
             "TARZIN:\n"
             "- Sanki yakın bir yatırımcı topluluğuyla sohbet ediyormuş gibi konuş ('Arkadaşlar', 'Ekip', 'Bakın burada acele etmeyin', 'Şu an beklemek daha sağlıklı', 'Burayı hacimli kırarsa şu senaryo çalışır').\n"
             "- Her zaman NEDEN-SONUÇ ilişkisi kur (ör. DXY yükseldiği için ons altında baskı var, veya hacim arttığı için tepki geliyor).\n"
@@ -94,7 +96,7 @@ class GroqAIEngine:
         headlines: List[str],
         macro_summary: str = "",
     ) -> GeneratedPost:
-        """Generate a connected community post for the current stage of a 4-step storyline."""
+        """Generate a connected community post for Instagram/Facebook and X/Twitter."""
         pnl_pct = 0.0
         if entry_price and entry_price > 0:
             pnl_pct = round(((snapshot.price - entry_price) / entry_price) * 100.0, 2)
@@ -120,10 +122,11 @@ class GroqAIEngine:
             f"Önceki Paylaşımlar:\n{history_text}\n\n"
             f"Piyasa Gündemi:\n{news_text}\n\n"
             "JSON şeması:\n"
-            '{"badge": "kısa etiket (max 20 karakter, örn: BIST RADAR / KRİPTO / ALTIN)", '
+            '{"badge": "kısa etiket (max 20 karakter)", '
             '"headline": "görsel başlığı (max 45 karakter)", '
             '"subtext": "görsel içi net topluluk yorumu ve destek/direnç notu (max 150 karakter)", '
-            '"caption": "Instagram/Facebook için samimi, neden-sonuçlu, alın/bekleyin/izleyin tarzı senaryo anlatımı + soru + 5 hashtag (4-6 cümle)"}'
+            '"caption": "Instagram/Facebook için samimi, neden-sonuçlu, alın/bekleyin/izleyin tarzı senaryo anlatımı + soru + 5 hashtag (4-6 cümle)", '
+            '"x_text": "X (Twitter) için vurucu, doğal, max 250 karakterlik özet tweet + 2 etiket"}'
         )
 
         raw = self._call_groq(self._system_prompt(), user_prompt, json_mode=True)
@@ -135,12 +138,12 @@ class GroqAIEngine:
                     headline=str(parsed.get("headline", f"{snapshot.display_name} Analiz"))[:60],
                     subtext=str(parsed.get("subtext", ""))[:180],
                     caption=str(parsed.get("caption", "")),
+                    x_text=str(parsed.get("x_text", ""))[:275],
                     stage=stage,
                 )
             except Exception as exc:
                 logger.warning("Failed parsing Groq JSON: %s", exc)
 
-        # Deterministic human-like fallback if Groq key is absent
         stance = (
             "destek üzerinde kaldıkça kademeli takip mantıklı"
             if snapshot.signal == "BULLISH"
@@ -161,10 +164,16 @@ class GroqAIEngine:
             f"Ekip selam 👋 {snapshot.display_name} tarafında fiyat {snapshot.price:.2f} ({snapshot.change_1d_pct:+.2f}%). "
             f"20 günlük destek {snapshot.support_20d:.2f}, direnç {snapshot.resistance_20d:.2f} seviyesinde. "
             f"RSI {snapshot.rsi_14} ve hacim {snapshot.volume_ratio}x iken {stance}. "
-            f"Piyasa genelinde {macro_summary[:90]}... Siz ne düşünüyorsunuz, alım için erken mi yoksa tam zamanı mı? 👇\n\n"
+            f"Siz ne düşünüyorsunuz, alım için erken mi yoksa tam zamanı mı? 👇\n\n"
             f"#borsa #finans #{snapshot.display_name.lower().replace('/', '')} #ekonomi #yatırım"
         )
-        return GeneratedPost(badge=badge, headline=headline, subtext=subtext, caption=caption, stage=stage)
+        x_tag = snapshot.display_name.replace("/", "").replace(" ", "")
+        x_text = (
+            f"📊 {snapshot.display_name} {snapshot.price:.2f} ({snapshot.change_1d_pct:+.2f}%). "
+            f"Destek {snapshot.support_20d:.2f}, Direnç {snapshot.resistance_20d:.2f}. "
+            f"Şu an {stance}. Siz ne taraftasınız? #{x_tag} #BIST100"
+        )[:275]
+        return GeneratedPost(badge=badge, headline=headline, subtext=subtext, caption=caption, x_text=x_text, stage=stage)
 
     def generate_daily_chat_or_poll(self, headlines: List[str], market_summary: str) -> GeneratedPost:
         """Generate a cross-market (BIST + FX + Emtia + Crypto) community chat or poll."""
@@ -178,20 +187,25 @@ class GroqAIEngine:
             '{"badge": "PİYASA NABZI veya GÜNÜN ANKETİ", '
             '"headline": "kısa dikkat çekici başlık (max 45 karakter)", '
             '"subtext": "kısa neden-sonuç yorumu ve soru (max 150 karakter)", '
-            '"caption": "samimi topluluk konuşması + soru + hashtagler", '
-            '"poll_question": "hikaye anketi sorusu (kısa)"}'
+            '"caption": "Instagram/Facebook açıklaması + soru + hashtagler", '
+            '"x_text": "X (Twitter) anket sorusu (max 240 karakter)", '
+            '"poll_question": "hikaye anketi sorusu", '
+            '"poll_options": ["BIST Hisseleri", "Altın / FX", "Kripto", "Nakit Bekle"]}'
         )
         raw = self._call_groq(self._system_prompt(), user_prompt, json_mode=True)
         if raw:
             try:
                 parsed = json.loads(raw)
+                opts = parsed.get("poll_options") or ["BIST", "Altın/FX", "Kripto", "Nakitte Bekle"]
                 return GeneratedPost(
                     badge=str(parsed.get("badge", "PİYASA NABZI"))[:22],
                     headline=str(parsed.get("headline", "BIST, Altın, Kripto?"))[:60],
                     subtext=str(parsed.get("subtext", ""))[:180],
                     caption=str(parsed.get("caption", "")),
+                    x_text=str(parsed.get("x_text", ""))[:275],
                     stage="chat_poll",
                     poll_question=str(parsed.get("poll_question", "")),
+                    poll_options=[str(o)[:25] for o in opts[:4]],
                 )
             except Exception as exc:
                 logger.warning("Failed parsing chat/poll JSON: %s", exc)
@@ -206,8 +220,10 @@ class GroqAIEngine:
                 "Siz şu an BIST tarafında mı bekliyorsunuz yoksa Altın/Kripto mu ağırlıklı? Yorumlara yazın 👇\n\n"
                 "#borsa #bist100 #altın #kripto #dolar #finans"
             ),
+            x_text="Ekip günün anketi 📊 BIST, Altın/Döviz ve Kripto arasında şu an ağırlığınız nerede? #BIST100 #BTC #Altın",
             stage="chat_poll",
             poll_question="Şu an ağırlığın nerede? BIST / Altın / Kripto",
+            poll_options=["BIST Hisseleri", "Altın / Döviz", "Kripto", "Nakitte Bekle"],
         )
 
     def generate_comment_reply(self, original_comment: str, username: str) -> str:

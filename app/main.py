@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 from app.config import settings
 from app.orchestrator import BotOrchestrator
 from app.publishers.meta_graph import MetaGraphPublisher
+from app.publishers.x_twitter import XTwitterPublisher
 from app.scheduler import create_scheduler
 from app.storage import Storage
 
@@ -28,7 +29,7 @@ async def lifespan(_: FastAPI):
     scheduler.shutdown(wait=False)
 
 
-app = FastAPI(title="BorsaGenç AI Social Manager", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="BorsaGenç AI Social Manager", version="1.2.0", lifespan=lifespan)
 
 
 def _check_admin(x_admin_token: str | None) -> None:
@@ -43,6 +44,7 @@ def root():
         "persona": settings.persona_name,
         "dry_run": settings.dry_run,
         "publish_mode": settings.publish_mode,
+        "platforms": ["Instagram", "Facebook", "X (Twitter)"],
         "markets": ["BIST", "FX", "EMTIA", "KRIPTO"],
     }
 
@@ -59,6 +61,20 @@ def health_meta():
         if isinstance(pub, MetaGraphPublisher):
             return pub.verify_connection()
     return {"ok": False, "reason": "DRY_RUN=true or MetaGraphPublisher not active"}
+
+
+@app.get("/health/social")
+def health_social():
+    """Verify all configured social media connections (Instagram, Facebook Page, X/Twitter)."""
+    if settings.dry_run:
+        return {"dry_run": True, "note": "Set DRY_RUN=false to activate live publishers"}
+    report = {}
+    for pub in orchestrator.publishers:
+        if isinstance(pub, MetaGraphPublisher):
+            report["meta"] = pub.verify_connection()
+        elif isinstance(pub, XTwitterPublisher):
+            report["x_twitter"] = pub.verify_connection()
+    return report
 
 
 @app.get("/status")
