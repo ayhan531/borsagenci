@@ -1,0 +1,78 @@
+from pathlib import Path
+import pandas as pd
+
+from app.ai_engine import GroqAIEngine
+from app.config import Settings
+from app.market_data import TickerSnapshot
+from app.media_generator import generate_post_card
+from app.orchestrator import BotOrchestrator
+from app.storage import Storage
+
+
+def _dummy_snapshot(price: float = 310.5) -> TickerSnapshot:
+    dates = pd.date_range("2026-01-01", periods=30, freq="D")
+    closes = [300.0 + i * 0.35 for i in range(30)]
+    df = pd.DataFrame({"Close": closes, "Volume": [1_000_000] * 30}, index=dates)
+    return TickerSnapshot(
+        ticker="THYAO.IS",
+        display_name="THYAO",
+        price=price,
+        change_1d_pct=2.15,
+        change_5d_pct=4.80,
+        rsi_14=61.2,
+        sma_20=305.0,
+        sma_50=298.0,
+        volume_ratio=1.65,
+        signal="BULLISH",
+        history=df,
+    )
+
+
+def test_storage_story_arc_lifecycle(tmp_path: Path):
+    db = Storage(tmp_path / "test.db")
+    assert db.get_active_arc() is None
+
+    arc_id = db.create_arc("THYAO.IS", "THYAO Takip", "setup", max_steps=4, initial_note="Setup")
+    arc = db.get_active_arc()
+    assert arc is not None
+    assert arc["stage"] == "setup"
+
+    db.advance_arc(arc_id, "entry", "Alım simülasyonu", entry_price=300.0)
+    db.advance_arc(arc_id, "update", "Devam", pnl_pct=3.5)
+    db.advance_arc(arc_id, "exit", "Kapanış", exit_price=315.0, pnl_pct=5.0, complete=True)
+
+    assert db.get_active_arc() is None
+    recent = db.get_recent_arcs(limit=1)
+    assert recent[0]["status"] == "completed"
+    assert recent[0]["pnl_pct"] == 5.0
+
+
+def test_media_and_ai_fallback(tmp_path: Path):
+    snap = _dummy_snapshot()
+    ai = GroqAIEngine(api_key="", persona_name="Mert (BorsaGenç)")
+    post = ai.generate_arc_post(snap, stage="setup", arc_context=[], entry_price=None, headlines=["BIST pozitif"])
+    assert "THYAO" in post.headline
+
+    feed_path = generate_post_card(
+        snapshot=snap,
+        headline=post.headline,
+        subtext=post.subtext,
+        badge=post.badge,
+        output_dir=tmp_path,
+        format_type="feed",
+    )
+    assert feed_path.exists()
+    assert feed_path.stat().st_size > 10_000
+
+
+def test_orchestrator_daily_poll_dry_run(tmp_path: Path):
+    cfg = Settings(
+        dry_run=True,
+        data_dir=tmp_path / "data",
+        output_dir=tmp_path / "output",
+    )
+    storage = Storage(cfg.db_path)
+    orch = BotOrchestrator(cfg, storage)
+    res = orch.run_daily_chat_poll()
+    assert res["status"] == "ok"
+    assert len(storage.get_recent_posts()) == 1

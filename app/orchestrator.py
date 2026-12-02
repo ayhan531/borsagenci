@@ -1,0 +1,202 @@
+import logging
+from typing import Dict, List
+
+from app.ai_engine import ARC_STAGES, GroqAIEngine
+from app.config import Settings
+from app.market_data import (
+    fetch_market_headlines,
+    fetch_ticker_snapshot,
+    pick_spotlight_ticker,
+    scan_market,
+)
+from app.media_generator import generate_post_card, image_to_reel_mp4
+from app.publishers import (
+    BasePublisher,
+    DryRunPublisher,
+    InstagrapiPublisher,
+    MetaGraphPublisher,
+)
+from app.storage import Storage
+
+logger = logging.getLogger(__name__)
+
+
+class BotOrchestrator:
+    """Coordinates market scanning, AI storyline progression, media rendering, and publishing."""
+
+    def __init__(self, settings: Settings, storage: Storage):
+        self.settings = settings
+        self.storage = storage
+        self.ai = GroqAIEngine(
+            api_key=settings.groq_api_key,
+            model=settings.groq_model,
+            persona_name=settings.persona_name,
+        )
+        self.publishers = self._build_publishers()
+
+    def _build_publishers(self) -> List[BasePublisher]:
+        if self.settings.dry_run:
+            return [DryRunPublisher()]
+
+        pubs: List[BasePublisher] = []
+        mode = self.settings.publish_mode.lower()
+        if mode in ("meta_graph", "both"):
+            pubs.append(
+                MetaGraphPublisher(
+                    access_token=self.settings.meta_page_access_token,
+                    page_id=self.settings.meta_page_id,
+                    ig_account_id=self.settings.ig_business_account_id,
+                    public_base_url=self.settings.public_base_url,
+                )
+            )
+        if mode in ("instagrapi", "both"):
+            pubs.append(
+                InstagrapiPublisher(
+                    username=self.settings.ig_username,
+                    password=self.settings.ig_password,
+                    session_path=self.settings.data_dir / "ig_session.json",
+                    max_daily_follows=self.settings.max_daily_follows,
+                    max_daily_comments=self.settings.max_daily_comments,
+                )
+            )
+        return pubs or [DryRunPublisher()]
+
+    def run_storyline_step(self, as_reel: bool = False) -> Dict:
+        """Advance an active 3-5 post storyline arc or start a new one."""
+        headlines = fetch_market_headlines()
+        active_arc = self.storage.get_active_arc()
+
+        if active_arc is None:
+            snapshots = scan_market(self.settings.watchlist_tickers)
+            spotlight = pick_spotlight_ticker(snapshots)
+            if not spotlight:
+                return {"status": "skipped", "reason": "No market data available"}
+
+            stage = "setup"
+            arc_id = self.storage.create_arc(
+                ticker=spotlight.ticker,
+                title=f"{spotlight.display_name} Takip Serisi",
+                stage=stage,
+                max_steps=4,
+                entry_price=None,
+                initial_note=f"Başlangıç taraması: {spotlight.price:.2f} ({spotlight.change_1d_pct:+.2f}%)",
+            )
+            arc_context = []
+            entry_price = None
+        else:
+            arc_id = active_arc["id"]
+            spotlight = fetch_ticker_snapshot(active_arc["ticker"])
+            if not spotlight:
+                return {"status": "skipped", "reason": f"Could not refresh {active_arc['ticker']}"}
+
+            step_idx = min(int(active_arc["step_count"]), len(ARC_STAGES) - 1)
+            stage = ARC_STAGES[step_idx]
+            entry_price = active_arc["entry_price"]
+            arc_context = active_arc["context"]
+
+            new_entry = spotlight.price if stage == "entry" and not entry_price else None
+            exit_price = spotlight.price if stage == "exit" else None
+            pnl_pct = (
+                round(((spotlight.price - entry_price) / entry_price) * 100.0, 2)
+                if entry_price and stage in ("update", "exit")
+                else None
+            )
+            self.storage.advance_arc(
+                arc_id=arc_id,
+                next_stage=stage,
+                note=f"{stage}: fiyat {spotlight.price:.2f}, pnl={pnl_pct}",
+                entry_price=new_entry,
+                exit_price=exit_price,
+                pnl_pct=pnl_pct,
+                complete=(stage == "exit"),
+            )
+            if new_entry:
+                entry_price = new_entry
+
+        post = self.ai.generate_arc_post(
+            snapshot=spotlight,
+            stage=stage,
+            arc_context=arc_context,
+            entry_price=entry_price,
+            headlines=headlines,
+        )
+
+        # Generate Feed + Story cards
+        feed_img = generate_post_card(
+            snapshot=spotlight,
+            headline=post.headline,
+            subtext=post.subtext,
+            badge=post.badge,
+            output_dir=self.settings.output_dir,
+            format_type="feed",
+        )
+        story_img = generate_post_card(
+            snapshot=spotlight,
+            headline=post.headline,
+            subtext=post.subtext,
+            badge=post.badge,
+            output_dir=self.settings.output_dir,
+            format_type="story",
+        )
+
+        results = []
+        for pub in self.publishers:
+            if as_reel:
+                mp4 = image_to_reel_mp4(story_img)
+                if mp4:
+                    res = pub.publish_reel(mp4, post.caption)
+                    self.storage.log_post(
+                        "reel", res.platform, post.caption, "ok" if res.success else "error",
+                        arc_id=arc_id, ticker=spotlight.ticker, media_path=str(mp4), remote_id=res.remote_id
+                    )
+                    results.append(res.__dict__)
+                    continue
+
+            res = pub.publish_feed_photo(feed_img, post.caption)
+            self.storage.log_post(
+                "feed", res.platform, post.caption, "ok" if res.success else "error",
+                arc_id=arc_id, ticker=spotlight.ticker, media_path=str(feed_img), remote_id=res.remote_id
+            )
+            results.append(res.__dict__)
+
+            story_res = pub.publish_story(story_img)
+            self.storage.log_post(
+                "story", story_res.platform, post.headline, "ok" if story_res.success else "error",
+                arc_id=arc_id, ticker=spotlight.ticker, media_path=str(story_img), remote_id=story_res.remote_id
+            )
+
+        return {"status": "ok", "arc_id": arc_id, "stage": stage, "ticker": spotlight.ticker, "results": results}
+
+    def run_daily_chat_poll(self) -> Dict:
+        """Publish a casual daily chat or interactive poll post + story."""
+        headlines = fetch_market_headlines()
+        bist = fetch_ticker_snapshot("XU100.IS")
+        summary = f"BIST 100: {bist.price:.2f} ({bist.change_1d_pct:+.2f}%)" if bist else "Piyasalar takipte"
+        post = self.ai.generate_daily_chat_or_poll(headlines=headlines, market_summary=summary)
+
+        card = generate_post_card(
+            snapshot=bist,
+            headline=post.headline,
+            subtext=post.subtext,
+            badge=post.badge,
+            output_dir=self.settings.output_dir,
+            format_type="story",
+        )
+        results = []
+        for pub in self.publishers:
+            res = pub.publish_story(card, post.caption)
+            self.storage.log_post(
+                "poll_story", res.platform, post.caption, "ok" if res.success else "error",
+                media_path=str(card), remote_id=res.remote_id
+            )
+            results.append(res.__dict__)
+        return {"status": "ok", "type": "chat_poll", "results": results}
+
+    def run_engagement(self) -> Dict:
+        """Run safe, rate-limited comment replies / engagement if enabled."""
+        if not self.settings.enable_auto_engagement:
+            return {"status": "disabled", "reason": "ENABLE_AUTO_ENGAGEMENT is false"}
+        summary = []
+        for pub in self.publishers:
+            summary.append(pub.run_engagement_cycle(self.ai, self.storage))
+        return {"status": "ok", "engagement": summary}

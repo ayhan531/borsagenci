@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: borsagenci
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false
+      - key: DRY_RUN
+        value: "true"
+      - key: PUBLISH_MODE
+        value: "meta_graph"
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: META_PAGE_ACCESS_TOKEN
+        sync: false
+      - key: META_PAGE_ID
+        sync: false
+      - key: IG_BUSINESS_ACCOUNT_ID
+        sync: false
+      - key: IG_USERNAME
+        sync: false
+      - key: IG_PASSWORD
+        sync: false
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: TIMEZONE
+        value: "Europe/Istanbul"
