@@ -3,25 +3,28 @@ import pandas as pd
 
 from app.ai_engine import GroqAIEngine
 from app.config import Settings
-from app.market_data import TickerSnapshot
+from app.market_data import TickerSnapshot, build_macro_summary, pick_spotlight_ticker
 from app.media_generator import generate_post_card
 from app.orchestrator import BotOrchestrator
 from app.storage import Storage
 
 
-def _dummy_snapshot(price: float = 310.5) -> TickerSnapshot:
+def _dummy_snapshot(ticker: str = "THYAO.IS", name: str = "THYAO", cat: str = "BIST", price: float = 310.5) -> TickerSnapshot:
     dates = pd.date_range("2026-01-01", periods=30, freq="D")
     closes = [300.0 + i * 0.35 for i in range(30)]
     df = pd.DataFrame({"Close": closes, "Volume": [1_000_000] * 30}, index=dates)
     return TickerSnapshot(
-        ticker="THYAO.IS",
-        display_name="THYAO",
+        ticker=ticker,
+        display_name=name,
+        category=cat,
         price=price,
         change_1d_pct=2.15,
         change_5d_pct=4.80,
         rsi_14=61.2,
         sma_20=305.0,
         sma_50=298.0,
+        support_20d=299.0,
+        resistance_20d=314.0,
         volume_ratio=1.65,
         signal="BULLISH",
         history=df,
@@ -47,10 +50,31 @@ def test_storage_story_arc_lifecycle(tmp_path: Path):
     assert recent[0]["pnl_pct"] == 5.0
 
 
+def test_category_rotation_and_macro_summary():
+    snaps = {
+        "THYAO.IS": _dummy_snapshot("THYAO.IS", "THYAO", "BIST", 310.5),
+        "BTC-USD": _dummy_snapshot("BTC-USD", "BTC", "KRIPTO", 95000.0),
+        "GC=F": _dummy_snapshot("GC=F", "ONS ALTIN", "EMTIA", 2650.0),
+        "USDTRY=X": _dummy_snapshot("USDTRY=X", "USD/TRY", "FX", 35.1),
+    }
+    picked_crypto = pick_spotlight_ticker(snaps, preferred_category="KRIPTO")
+    assert picked_crypto is not None and picked_crypto.category == "KRIPTO"
+
+    summary = build_macro_summary(snaps)
+    assert "BTC" in summary and "ONS ALTIN" in summary and "USD/TRY" in summary
+
+
 def test_media_and_ai_fallback(tmp_path: Path):
     snap = _dummy_snapshot()
     ai = GroqAIEngine(api_key="", persona_name="Mert (BorsaGenç)")
-    post = ai.generate_arc_post(snap, stage="setup", arc_context=[], entry_price=None, headlines=["BIST pozitif"])
+    post = ai.generate_arc_post(
+        snap,
+        stage="setup",
+        arc_context=[],
+        entry_price=None,
+        headlines=["BIST pozitif"],
+        macro_summary="BIST100: 10000 (+1.1%)",
+    )
     assert "THYAO" in post.headline
 
     feed_path = generate_post_card(

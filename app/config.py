@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     meta_page_access_token: str = ""
     meta_page_id: str = ""
     ig_business_account_id: str = ""
+    meta_app_id: str = ""
+    meta_app_secret: str = ""
     public_base_url: str = "http://localhost:8000"
 
     # Unofficial Instagrapi
@@ -32,9 +34,12 @@ class Settings(BaseSettings):
     # Persona & Market
     persona_name: str = "Mert (BorsaGenç)"
     timezone: str = "Europe/Istanbul"
+    # BIST + FX + Emtia + Kripto comprehensive watchlist
     watchlist: str = (
-        "THYAO.IS,ASELS.IS,GARAN.IS,AKBNK.IS,EREGL.IS,"
-        "KCHOL.IS,SASA.IS,BIMAS.IS,XU100.IS,USDTRY=X,GC=F,BTC-USD"
+        "XU100.IS,THYAO.IS,ASELS.IS,GARAN.IS,AKBNK.IS,EREGL.IS,KCHOL.IS,BIMAS.IS,"
+        "USDTRY=X,EURTRY=X,DX-Y.NYB,"
+        "GC=F,SI=F,BZ=F,"
+        "BTC-USD,ETH-USD,SOL-USD"
     )
 
     # Safety Caps
@@ -42,6 +47,10 @@ class Settings(BaseSettings):
     max_daily_unfollows: int = 15
     max_daily_comments: int = 12
     enable_auto_engagement: bool = False
+
+    # Persistence & Cleanup
+    database_url: str = ""  # Optional PostgreSQL URL for Render persistent state
+    media_retention_hours: int = 48
 
     # Server
     admin_token: str = ""

@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 
 from app.config import settings
 from app.orchestrator import BotOrchestrator
+from app.publishers.meta_graph import MetaGraphPublisher
 from app.scheduler import create_scheduler
 from app.storage import Storage
 
@@ -27,7 +28,7 @@ async def lifespan(_: FastAPI):
     scheduler.shutdown(wait=False)
 
 
-app = FastAPI(title="BorsaGenç AI Social Manager", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="BorsaGenç AI Social Manager", version="1.1.0", lifespan=lifespan)
 
 
 def _check_admin(x_admin_token: str | None) -> None:
@@ -42,12 +43,22 @@ def root():
         "persona": settings.persona_name,
         "dry_run": settings.dry_run,
         "publish_mode": settings.publish_mode,
+        "markets": ["BIST", "FX", "EMTIA", "KRIPTO"],
     }
 
 
 @app.get("/health")
 def health():
     return {"status": "ok", "scheduler_running": scheduler.running}
+
+
+@app.get("/health/meta")
+def health_meta():
+    """Verify Meta Graph API connection for Instagram Business and Facebook Page."""
+    for pub in orchestrator.publishers:
+        if isinstance(pub, MetaGraphPublisher):
+            return pub.verify_connection()
+    return {"ok": False, "reason": "DRY_RUN=true or MetaGraphPublisher not active"}
 
 
 @app.get("/status")

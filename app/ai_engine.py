@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -10,7 +11,7 @@ from app.market_data import TickerSnapshot
 logger = logging.getLogger(__name__)
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
-FALLBACK_MODEL = "llama-3.1-8b-instant"
+FALLBACK_MODELS = ["llama-3.1-8b-instant", "gemma2-9b-it"]
 
 ARC_STAGES = ["setup", "entry", "update", "exit"]
 
@@ -26,7 +27,7 @@ class GeneratedPost:
 
 
 class GroqAIEngine:
-    """Persona-driven Turkish finance content generator backed by Groq free-tier LLMs."""
+    """Human-like Turkish market community persona backed by Groq free-tier LLMs."""
 
     def __init__(self, api_key: str, model: str = "llama-3.3-70b-versatile", persona_name: str = "Mert (BorsaGenç)"):
         self.api_key = api_key
@@ -41,36 +42,47 @@ class GroqAIEngine:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        for model_name in [self.model, FALLBACK_MODEL]:
-            payload: Dict[str, Any] = {
-                "model": model_name,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                "temperature": 0.75,
-                "max_tokens": 700,
-            }
-            if json_mode:
-                payload["response_format"] = {"type": "json_object"}
-            try:
-                with httpx.Client(timeout=25.0) as client:
-                    resp = client.post(GROQ_API_URL, headers=headers, json=payload)
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        return data["choices"][0]["message"]["content"]
-                    logger.warning("Groq %s returned %s: %s", model_name, resp.status_code, resp.text[:200])
-            except Exception as exc:
-                logger.warning("Groq call failed on %s: %s", model_name, exc)
+        models_to_try = [self.model] + [m for m in FALLBACK_MODELS if m != self.model]
+
+        for model_name in models_to_try:
+            for attempt in range(2):
+                payload: Dict[str, Any] = {
+                    "model": model_name,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    "temperature": 0.78,
+                    "max_tokens": 850,
+                }
+                if json_mode:
+                    payload["response_format"] = {"type": "json_object"}
+                try:
+                    with httpx.Client(timeout=30.0) as client:
+                        resp = client.post(GROQ_API_URL, headers=headers, json=payload)
+                        if resp.status_code == 200:
+                            return resp.json()["choices"][0]["message"]["content"]
+                        if resp.status_code == 429:
+                            time.sleep(2.0 * (attempt + 1))
+                            continue
+                        logger.warning("Groq %s returned %s: %s", model_name, resp.status_code, resp.text[:200])
+                        break
+                except Exception as exc:
+                    logger.warning("Groq call failed on %s (attempt %d): %s", model_name, attempt + 1, exc)
+                    time.sleep(1.5)
         return None
 
     def _system_prompt(self) -> str:
         return (
-            f"Sen '{self.persona_name}' adında, samimi, gerçekçi, genç ve disiplinli bir Türk borsa/finans içerik üreticisisin. "
-            "Borsa İstanbul (BIST) ve küresel piyasaları yakından takip edersin. "
-            "Dil: Doğal, akıcı, abartısız günlük Türkçe. Emoji kullan ama aşırıya kaçma (2-4 adet). "
-            "ÖNEMLİ KURAL: Asla kesin yatırım tavsiyesi verme; işlemlerini 'simülasyon / takip portföyü' olarak anlat. "
-            "Her zaman geçerli JSON döndür."
+            f"Sen '{self.persona_name}' adında, Borsa İstanbul (BIST), Döviz (FX), Emtia (Altın/Gümüş/Petrol) ve "
+            "Kripto (BTC/ETH/SOL) piyasalarını bir bütün olarak okuyan, takipçi topluluğuna samimi ve mantıklı "
+            "yorumlar yapan gerçekçi bir piyasa yorumcususun.\n"
+            "TARZIN:\n"
+            "- Sanki yakın bir yatırımcı topluluğuyla sohbet ediyormuş gibi konuş ('Arkadaşlar', 'Ekip', 'Bakın burada acele etmeyin', 'Şu an beklemek daha sağlıklı', 'Burayı hacimli kırarsa şu senaryo çalışır').\n"
+            "- Her zaman NEDEN-SONUÇ ilişkisi kur (ör. DXY yükseldiği için ons altında baskı var, veya hacim arttığı için tepki geliyor).\n"
+            "- Net senaryo ve aksiyon dili kullan: 'Al/Ekle', 'Bekle/İzle', 'Kâr al/Temkinli ol' gibi duruşunu destek ve direnç seviyelerine bağlayarak anlat; işlemlerini şeffaf şekilde takip/simülasyon portföyü üzerinden örnekle.\n"
+            "- Robotik kalıplardan kaçın, doğal günlük Türkçe ve 2-4 adet yerinde emoji kullan.\n"
+            "- Her zaman geçerli JSON döndür."
         )
 
     def generate_arc_post(
@@ -80,29 +92,38 @@ class GroqAIEngine:
         arc_context: List[Dict[str, Any]],
         entry_price: Optional[float],
         headlines: List[str],
+        macro_summary: str = "",
     ) -> GeneratedPost:
-        """Generate a connected post for the current stage of a 3-5 post storyline."""
+        """Generate a connected community post for the current stage of a 4-step storyline."""
         pnl_pct = 0.0
         if entry_price and entry_price > 0:
             pnl_pct = round(((snapshot.price - entry_price) / entry_price) * 100.0, 2)
 
-        history_text = "\n".join([f"- {c['stage']}: {c['note']}" for c in arc_context]) or "Yeni hikaye başlangıcı."
-        news_text = "\n".join([f"- {h}" for h in headlines[:4]]) or "Gündem sakin."
+        history_text = "\n".join([f"- {c['stage']}: {c['note']}" for c in arc_context]) or "Yeni seri başlangıcı."
+        news_text = "\n".join([f"- {h}" for h in headlines[:5]]) or "Gündem sakin."
+
+        stage_guidance = {
+            "setup": "Topluluğa bu varlığı neden radara aldığını anlat. 'Hemen atlamayın, şu destek/direnç kırılımını bekleyelim' gibi mantıklı neden-sonuç kur.",
+            "entry": "Şartların oluştuğunu ve takip/simülasyon portföyüne kademeli giriş yaptığını anlat. Stop ve hedef mantığını paylaş.",
+            "update": "Önceki paylaşımı hatırlat, fiyatın neden böyle hareket ettiğini yorumla ('beklediğimiz gibi oldu' veya 'piyasa baskısı yüzünden sabırla bekliyoruz').",
+            "exit": "Simülasyon pozisyonunu kapat, net % kâr/zararı paylaş, topluluğa bu işlemden çıkarılacak dersi ve sıradaki planı anlat.",
+        }.get(stage, "Güncel durumu yorumla.")
 
         user_prompt = (
-            f"Hisse: {snapshot.display_name} ({snapshot.ticker})\n"
-            f"Güncel Fiyat: {snapshot.price:.2f} | Günlük: {snapshot.change_1d_pct:+.2f}% | 5G: {snapshot.change_5d_pct:+.2f}%\n"
-            f"RSI(14): {snapshot.rsi_14} | SMA20: {snapshot.sma_20:.2f} | Hacim: {snapshot.volume_ratio}x | Sinyal: {snapshot.signal}\n"
-            f"Hikaye Aşaması: {stage} (setup -> entry -> update -> exit)\n"
+            f"Kategori: {snapshot.category} | Varlık: {snapshot.display_name} ({snapshot.ticker})\n"
+            f"Fiyat: {snapshot.price:.2f} | Günlük: {snapshot.change_1d_pct:+.2f}% | 5G: {snapshot.change_5d_pct:+.2f}%\n"
+            f"RSI(14): {snapshot.rsi_14} | SMA20: {snapshot.sma_20:.2f} | 20G Destek: {snapshot.support_20d:.2f} | 20G Direnç: {snapshot.resistance_20d:.2f}\n"
+            f"Hacim Oranı: {snapshot.volume_ratio}x | Teknik Sinyal: {snapshot.signal}\n"
+            f"Makro Görünüm: {macro_summary}\n"
+            f"Hikaye Aşaması: {stage} -> {stage_guidance}\n"
             f"Giriş Fiyatı: {entry_price if entry_price else 'Henüz yok'} | Simülasyon Kâr/Zarar: {pnl_pct:+.2f}%\n"
             f"Önceki Paylaşımlar:\n{history_text}\n\n"
-            f"Güncel Piyasa Başlıkları:\n{news_text}\n\n"
-            "Bu aşamaya uygun, önceki paylaşımlarla bağlantılı bir Instagram/Facebook gönderisi üret.\n"
+            f"Piyasa Gündemi:\n{news_text}\n\n"
             "JSON şeması:\n"
-            '{"badge": "kısa etiket (max 20 karakter)", '
+            '{"badge": "kısa etiket (max 20 karakter, örn: BIST RADAR / KRİPTO / ALTIN)", '
             '"headline": "görsel başlığı (max 45 karakter)", '
-            '"subtext": "görsel içi özet yorum (max 140 karakter)", '
-            '"caption": "Instagram/Facebook açıklama metni + hashtagler (3-5 cümle, doğal Türkçe)"}'
+            '"subtext": "görsel içi net topluluk yorumu ve destek/direnç notu (max 150 karakter)", '
+            '"caption": "Instagram/Facebook için samimi, neden-sonuçlu, alın/bekleyin/izleyin tarzı senaryo anlatımı + soru + 5 hashtag (4-6 cümle)"}'
         )
 
         raw = self._call_groq(self._system_prompt(), user_prompt, json_mode=True)
@@ -110,7 +131,7 @@ class GroqAIEngine:
             try:
                 parsed = json.loads(raw)
                 return GeneratedPost(
-                    badge=str(parsed.get("badge", stage.upper()))[:22],
+                    badge=str(parsed.get("badge", f"{snapshot.category} {stage.upper()}"))[:22],
                     headline=str(parsed.get("headline", f"{snapshot.display_name} Analiz"))[:60],
                     subtext=str(parsed.get("subtext", ""))[:180],
                     caption=str(parsed.get("caption", "")),
@@ -119,39 +140,45 @@ class GroqAIEngine:
             except Exception as exc:
                 logger.warning("Failed parsing Groq JSON: %s", exc)
 
-        # Clean deterministic fallback when GROQ_API_KEY is not configured yet
+        # Deterministic human-like fallback if Groq key is absent
+        stance = (
+            "destek üzerinde kaldıkça kademeli takip mantıklı"
+            if snapshot.signal == "BULLISH"
+            else "acele etmeyip beklemek daha sağlıklı"
+        )
         stage_labels = {
-            "setup": ("RADARDA", f"{snapshot.display_name} Teknik Görünüm"),
-            "entry": ("SİMÜLASYON ALIM", f"{snapshot.display_name} Takip Girişi"),
-            "update": ("POZİSYON GÜNCELLEME", f"{snapshot.display_name} Son Durum ({pnl_pct:+.2f}%)"),
-            "exit": ("KAPANIŞ", f"{snapshot.display_name} Sonuç: {pnl_pct:+.2f}%"),
+            "setup": (f"{snapshot.category} RADAR", f"{snapshot.display_name}: Sabırla İzliyoruz"),
+            "entry": ("TAKİP GİRİŞİ", f"{snapshot.display_name} Kademeli Başlangıç"),
+            "update": ("GÜNCELLEME", f"{snapshot.display_name} Durum ({pnl_pct:+.2f}%)"),
+            "exit": ("KAPANIŞ RAPORU", f"{snapshot.display_name} Sonuç: {pnl_pct:+.2f}%"),
         }
-        badge, headline = stage_labels.get(stage, ("ANALİZ", f"{snapshot.display_name} Güncelleme"))
+        badge, headline = stage_labels.get(stage, (snapshot.category, f"{snapshot.display_name} Yorum"))
         subtext = (
-            f"Fiyat {snapshot.price:.2f} | RSI {snapshot.rsi_14} | Hacim {snapshot.volume_ratio}x. "
-            f"Simülasyon portföyü takibi ({stage})."
+            f"Fiyat {snapshot.price:.2f} | Destek {snapshot.support_20d:.2f} - Direnç {snapshot.resistance_20d:.2f}. "
+            f"Şu an {stance}."
         )
         caption = (
-            f"{headline} 📊\n\n"
-            f"{snapshot.display_name} şu an {snapshot.price:.2f} seviyesinde ({snapshot.change_1d_pct:+.2f}%). "
-            f"RSI(14) {snapshot.rsi_14} ve hacim ortalamanın {snapshot.volume_ratio}x katında.\n"
-            f"Sizce bu hareket devam eder mi? Yorumlarda buluşalım 👇\n\n"
-            f"#borsa #bist100 #{snapshot.display_name.lower()} #finans #ekonomi"
+            f"Ekip selam 👋 {snapshot.display_name} tarafında fiyat {snapshot.price:.2f} ({snapshot.change_1d_pct:+.2f}%). "
+            f"20 günlük destek {snapshot.support_20d:.2f}, direnç {snapshot.resistance_20d:.2f} seviyesinde. "
+            f"RSI {snapshot.rsi_14} ve hacim {snapshot.volume_ratio}x iken {stance}. "
+            f"Piyasa genelinde {macro_summary[:90]}... Siz ne düşünüyorsunuz, alım için erken mi yoksa tam zamanı mı? 👇\n\n"
+            f"#borsa #finans #{snapshot.display_name.lower().replace('/', '')} #ekonomi #yatırım"
         )
         return GeneratedPost(badge=badge, headline=headline, subtext=subtext, caption=caption, stage=stage)
 
     def generate_daily_chat_or_poll(self, headlines: List[str], market_summary: str) -> GeneratedPost:
-        """Generate a casual daily post or interactive poll for organic engagement."""
-        news_text = "\n".join([f"- {h}" for h in headlines[:4]]) or "Gündem sakin."
+        """Generate a cross-market (BIST + FX + Emtia + Crypto) community chat or poll."""
+        news_text = "\n".join([f"- {h}" for h in headlines[:5]]) or "Gündem sakin."
         user_prompt = (
-            f"Piyasa Özeti: {market_summary}\n"
+            f"Tüm Piyasalar Özeti (BIST, FX, Emtia, Kripto): {market_summary}\n"
             f"Gündem:\n{news_text}\n\n"
-            "Takipçilerle etkileşimi artıracak samimi bir günlük sohbet veya anket gönderisi hazırla.\n"
+            "Topluluğa BIST, Dolar, Altın ve Bitcoin dengesini özetleyen; 'şu an nakitte beklemek mi, altın/kripto mu, yoksa BIST mi' "
+            "şeklinde samimi bir günlük sohbet + anket gönderisi hazırla.\n"
             "JSON şeması:\n"
-            '{"badge": "GÜNÜN ANKETİ veya GÜNLÜK SOHBET", '
+            '{"badge": "PİYASA NABZI veya GÜNÜN ANKETİ", '
             '"headline": "kısa dikkat çekici başlık (max 45 karakter)", '
-            '"subtext": "anket sorusu veya kısa düşünce (max 140 karakter)", '
-            '"caption": "samimi açıklama + takipçilere soru + hashtagler", '
+            '"subtext": "kısa neden-sonuç yorumu ve soru (max 150 karakter)", '
+            '"caption": "samimi topluluk konuşması + soru + hashtagler", '
             '"poll_question": "hikaye anketi sorusu (kısa)"}'
         )
         raw = self._call_groq(self._system_prompt(), user_prompt, json_mode=True)
@@ -159,8 +186,8 @@ class GroqAIEngine:
             try:
                 parsed = json.loads(raw)
                 return GeneratedPost(
-                    badge=str(parsed.get("badge", "GÜNÜN ANKETİ"))[:22],
-                    headline=str(parsed.get("headline", "Piyasa Nabzı"))[:60],
+                    badge=str(parsed.get("badge", "PİYASA NABZI"))[:22],
+                    headline=str(parsed.get("headline", "BIST, Altın, Kripto?"))[:60],
                     subtext=str(parsed.get("subtext", ""))[:180],
                     caption=str(parsed.get("caption", "")),
                     stage="chat_poll",
@@ -170,29 +197,32 @@ class GroqAIEngine:
                 logger.warning("Failed parsing chat/poll JSON: %s", exc)
 
         return GeneratedPost(
-            badge="GÜNÜN ANKETİ",
-            headline="Bugün Piyasa Ne Yapar?",
-            subtext="Endeks yönü için senin tahminin ne? Yorumlarda yaz!",
+            badge="PİYASA NABZI",
+            headline="Bugün Parayı Nereye Park Ettiniz?",
+            subtext="BIST, Altın, Döviz ve Kripto arasında bugün en güçlü duran hangisi? Yorumda buluşalım!",
             caption=(
-                "Günaydın ekip ☕️ Piyasalar açılırken nabzı tutalım!\n"
-                "Bugün BIST tarafında alıcılı mı yoksa yatay bir seyir mi bekliyorsunuz?\n"
-                "Tahminlerinizi aşağıya bırakın 👇\n\n#borsa #bist100 #yatırım #anket"
+                f"Ekip günün özeti geldi ☕️\n{market_summary}\n\n"
+                "Böyle günlerde acele edip tüm parayı tek yere bağlamak yerine kademeli gitmek hayat kurtarır. "
+                "Siz şu an BIST tarafında mı bekliyorsunuz yoksa Altın/Kripto mu ağırlıklı? Yorumlara yazın 👇\n\n"
+                "#borsa #bist100 #altın #kripto #dolar #finans"
             ),
             stage="chat_poll",
-            poll_question="Bugün BIST 100 yönü sence ne olur?",
+            poll_question="Şu an ağırlığın nerede? BIST / Altın / Kripto",
         )
 
     def generate_comment_reply(self, original_comment: str, username: str) -> str:
         """Generate a short, natural Turkish reply to a follower's comment."""
         user_prompt = (
-            f"Takipçi (@{username}) gönderiye şu yorumu yazdı: '{original_comment}'\n"
-            "Kısa (1-2 cümle), samimi, yatırım tavsiyesi vermeden yanıt yaz.\n"
+            f"Topluluk üyesi (@{username}) gönderiye şu yorumu yazdı: '{original_comment}'\n"
+            "Kısa (1-2 cümle), samimi, mantıklı, kesin yatırım tavsiyesi vermeden insan gibi yanıt yaz.\n"
             'JSON şeması: {"reply": "yanıt metni"}'
         )
         raw = self._call_groq(self._system_prompt(), user_prompt, json_mode=True)
         if raw:
             try:
-                return str(json.loads(raw).get("reply", "")).strip()
+                reply = str(json.loads(raw).get("reply", "")).strip()
+                if reply:
+                    return reply
             except Exception:
                 pass
-        return f"Değerli yorumun için teşekkürler @{username}! Piyasayı birlikte takip etmeye devam 📊"
+        return f"Katılıyorum @{username}, kademeli ve sabırlı kalmak en sağlıklısı. Takipteyiz 📊"

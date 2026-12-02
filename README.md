@@ -1,39 +1,42 @@
-# BorsaGenç — 7/24 Yapay Zeka Borsa & Sosyal Medya Yöneticisi
+# BorsaGenç — 7/24 Çoklu Piyasa (BIST, FX, Emtia, Kripto) AI Sosyal Medya Yöneticisi
 
-Groq (ücretsiz katman LLM) ile güçlendirilmiş, Borsa İstanbul (BIST) ve küresel piyasaları takip eden, **birbiriyle bağlantılı 3-5 gönderilik hikaye serileri** (Kurulum → Simülasyon Alım → Güncelleme → Kâr/Zarar Kapanışı), günlük sohbet/anket hikayeleri ve Reels üreten, Render üzerinde 7/24 çalışmaya hazır Python otomasyon sistemi.
+Groq (ücretsiz katman LLM) ile güçlendirilmiş; **BIST, Döviz (FX), Emtia (Altın/Gümüş/Petrol) ve Kripto** piyasalarını bir bütün olarak takip eden, topluluğa samimi ve neden-sonuçlu yorumlar yapan, **4 aşamalı bağlantılı hikaye serileri** (`setup` → `entry` → `update` → `exit`), günlük sohbet/anket hikayeleri ve Reels üreten 7/24 Render otomasyonu.
 
-## Özellikler
-- **Gerçek Zamanlı Piyasa Tarayıcı (`yfinance` + RSS):** `THYAO.IS`, `ASELS.IS`, `GARAN.IS`, `XU100.IS`, `USDTRY=X`, `GC=F`, `BTC-USD` verilerini, RSI(14), SMA20/50 ve hacim oranlarını çeker; Google News TR finans başlıklarını okur.
-- **Bağlantılı Hikaye Motoru (SQLite + Groq):** Her hisse için 4 aşamalı (`setup` → `entry` → `update` → `exit`) bağlantılı bir takip serisi kurar ve simülasyon portföyü kâr/zararını hesaplar.
-- **Otomatik Görsel & Reels Üretimi:** Koyu tema teknik analiz grafikleri (`1080x1350` Feed, `1080x1920` Story) ve `ffmpeg` ile MP4 Reels üretir.
-- **7/24 Zamanlayıcı (`Europe/Istanbul`):**
-  - Hafta içi `10:15` — Sabah hisse serisi (Feed + Story)
-  - Her gün `14:30` — Günlük sohbet / anket Story
-  - Hafta içi `18:20` — Kapanış güncellemesi / Reels
-  - Hafta sonu `13:00` — Haftalık izleme listesi
-  - 3 saatte bir — Güvenli, günlük limitli etkileşim/yorum yanıtlama (`ENABLE_AUTO_ENGAGEMENT=true` ise)
+## Öne Çıkan Özellikler
+- **Tüm Piyasalar Tek Çatı Altında (`market_data.py`):**
+  - **BIST:** `XU100.IS`, `THYAO.IS`, `ASELS.IS`, `GARAN.IS`, `AKBNK.IS`, `EREGL.IS`, `KCHOL.IS`, `BIMAS.IS`
+  - **FX:** `USDTRY=X`, `EURTRY=X`, `DX-Y.NYB`
+  - **Emtia:** `GC=F` (Ons Altın), `SI=F` (Gümüş), `BZ=F` (Brent Petrol)
+  - **Kripto:** `BTC-USD`, `ETH-USD`, `SOL-USD`
+  - Her varlık için fiyat, % değişim, RSI(14), SMA20/50, 20 günlük destek/direnç ve hacim oranını hesaplar; Google News TR başlıklarıyla birleştirir.
+- **İnsansı Topluluk Dili & Kategori Rotasyonu (`ai_engine.py`, `orchestrator.py`):**
+  - Her seri `BIST → KRIPTO → EMTIA → FX` rotasyonuyla döner.
+  - Yapay zeka; "hemen atlamayın, şu destek kırılmazsa kademeli izleyin" tarzında neden-sonuçlu, destek/direnç temelli senaryo yorumları üretir.
+- **Sertleştirilmiş Meta Graph API (`meta_graph.py`):**
+  - Hem **Instagram Business** hem **Facebook Sayfası** için Feed, Story ve Reels yayınlar.
+  - Reels/medya container durumunu (`FINISHED`) kontrol eder, hata/ağ kesintisinde otomatik yeniden dener.
+  - `/health/meta` endpoint'i ile IG + FB bağlantısını tek tıkla doğrular.
+- **7/24 Zamanlama (`Europe/Istanbul`) & Otomatik Temizlik:**
+  - `10:15` — Sabah serisi (Feed + Story)
+  - `14:30` — Gün ortası çapraz piyasa sohbet / anket Story
+  - `18:20` — Akşam Reels + Facebook Video
+  - `21:30` — Gece Kripto / Küresel FX & Altın serisi
+  - `*/3 saat` — Yorum yanıtlama (`ENABLE_AUTO_ENGAGEMENT=true` ise)
+  - Eski PNG/MP4 dosyaları `MEDIA_RETENTION_HOURS=48` sonunda otomatik silinir.
 
-## Güvenlik ve Hesap Bağlantısı Hakkında Önemli Not
-1. **Şifrelerinizi asla GitHub'a koymayın:** `.env` dosyası `.gitignore` içindedir. Tüm şifre ve API anahtarlarını Render Dashboard → **Environment** sekmesinden ekleyin.
-2. **Meta Graph API vs `instagrapi`:**
-   - **Önerilen (`PUBLISH_MODE=meta_graph`):** Instagram hesabınızı **Profesyonel/İşletme (Business)** hesabına çevirip Facebook Sayfanıza bağlayın. Resmi Meta Graph API, Render gibi bulut sunucularda ban/doğrulama riski olmadan 7/24 Feed, Story, Reels ve yorum yanıtı paylaşır. (Not: Resmi API başka kullanıcıları otomatik takip etme/takipten çıkmayı desteklemez.)
-   - **Opsiyonel (`PUBLISH_MODE=instagrapi`):** Kullanıcı adı/şifre ile giriş yapar. Render gibi veri merkezi IP'lerinde Instagram güvenlik doğrulaması (2FA/checkpoint) veya kısıtlama tetikleyebilir; bu yüzden günlük düşük limitler (`MAX_DAILY_FOLLOWS=15`) tanımlıdır.
+## "Arkamı Dönüp Gideyim, Hiç Sorun Çıkmasın" İçin Zorunlu 2 Ayar
+1. **Resmi Meta Graph API (`PUBLISH_MODE=meta_graph`) + Süresiz Page Token:**
+   - Instagram hesabınızı **Profesyonel/İşletme (Business)** hesabına geçirip Facebook Sayfanıza bağlayın.
+   - Meta Developer Panelinden aldığınız kullanıcı token'ını **Never-Expiring (Süresiz) Page Access Token**'a çevirip `META_PAGE_ACCESS_TOKEN` olarak Render'a girin. (Şifre ile çalışan `instagrapi` bulut sunucularda doğrulama/ban riski taşır; sorunsuz 7/24 çalışma için `meta_graph` şarttır.)
+2. **Render Free Plan Uyumasını Önleme:**
+   - Render ücretsiz planı 15 dakika istek gelmezse uyur. Ücretsiz bir uptime servisiyle (örn. UptimeRobot) `https://<uygulamaniz>.onrender.com/health` adresine **5 dakikada bir** GET isteği attırın; böylece zamanlayıcı 7/24 kesintisiz çalışır.
 
-## Render'da 7/24 Deploy Adımları
-1. Bu repoyu Render'da **New → Blueprint** veya **New → Web Service (Docker)** olarak bağlayın (`render.yaml` hazırdır).
-2. Render Environment Variables kısmına şunları ekleyin:
-   - `GROQ_API_KEY`: [console.groq.com](https://console.groq.com/keys) üzerinden ücretsiz alınan anahtar
-   - `PUBLIC_BASE_URL`: Render uygulamanızın URL'si (örn. `https://borsagenci.onrender.com`)
-   - `DRY_RUN`: İlk test için `true`, gerçek paylaşım için `false`
-   - `PUBLISH_MODE`: `meta_graph` veya `instagrapi`
-   - Seçtiğiniz moda göre `META_PAGE_ACCESS_TOKEN`, `META_PAGE_ID`, `IG_BUSINESS_ACCOUNT_ID` veya `IG_USERNAME`, `IG_PASSWORD`
-3. Render ücretsiz planda uyumasını önlemek için harici bir uptime servisiyle (örn. UptimeRobot) `/health` endpoint'ine 5 dakikada bir ping atabilirsiniz.
+## Güvenlik
+- Şifre ve token'ları **asla GitHub'a koymayın**; tüm gizli değerleri Render Dashboard → **Environment** sekmesinden girin.
 
 ## Yerel Test
 ```bash
 pip install -r requirements.txt
-cp .env.example .env
-pytest
+python -m pytest -v
 uvicorn app.main:app --reload
 ```
-Manuel tetikleme için: `POST /trigger/storyline`, `POST /trigger/poll`, `POST /trigger/reel`.

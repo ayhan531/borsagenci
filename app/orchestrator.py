@@ -1,9 +1,11 @@
 import logging
+import time
 from typing import Dict, List
 
 from app.ai_engine import ARC_STAGES, GroqAIEngine
 from app.config import Settings
 from app.market_data import (
+    build_macro_summary,
     fetch_market_headlines,
     fetch_ticker_snapshot,
     pick_spotlight_ticker,
@@ -20,9 +22,11 @@ from app.storage import Storage
 
 logger = logging.getLogger(__name__)
 
+CATEGORY_ROTATION = ["BIST", "KRIPTO", "EMTIA", "FX"]
+
 
 class BotOrchestrator:
-    """Coordinates market scanning, AI storyline progression, media rendering, and publishing."""
+    """Coordinates multi-market scanning, AI storyline progression, media rendering, and publishing."""
 
     def __init__(self, settings: Settings, storage: Storage):
         self.settings = settings
@@ -61,21 +65,52 @@ class BotOrchestrator:
             )
         return pubs or [DryRunPublisher()]
 
+    def cleanup_old_media(self) -> int:
+        """Delete generated PNG/MP4 files older than retention window to prevent disk bloat."""
+        cutoff = time.time() - (self.settings.media_retention_hours * 3600)
+        removed = 0
+        for p in self.settings.output_dir.glob("*"):
+            try:
+                if p.is_file() and p.stat().st_mtime < cutoff:
+                    p.unlink()
+                    removed += 1
+            except Exception as exc:
+                logger.warning("Cleanup failed for %s: %s", p, exc)
+        return removed
+
+    def _next_preferred_category(self) -> str:
+        last_cat = self.storage.get_memory("last_arc_category", "")
+        if last_cat in CATEGORY_ROTATION:
+            idx = (CATEGORY_ROTATION.index(last_cat) + 1) % len(CATEGORY_ROTATION)
+            next_cat = CATEGORY_ROTATION[idx]
+        else:
+            next_cat = CATEGORY_ROTATION[0]
+        self.storage.set_memory("last_arc_category", next_cat)
+        return next_cat
+
     def run_storyline_step(self, as_reel: bool = False) -> Dict:
-        """Advance an active 3-5 post storyline arc or start a new one."""
+        """Advance an active 4-step storyline arc or start a new one across BIST/Crypto/Emtia/FX."""
+        self.cleanup_old_media()
         headlines = fetch_market_headlines()
+        snapshots = scan_market(self.settings.watchlist_tickers)
+        macro_summary = build_macro_summary(snapshots)
         active_arc = self.storage.get_active_arc()
 
         if active_arc is None:
-            snapshots = scan_market(self.settings.watchlist_tickers)
-            spotlight = pick_spotlight_ticker(snapshots)
+            preferred_cat = self._next_preferred_category()
+            recent_tickers = [a["ticker"] for a in self.storage.get_recent_arcs(limit=3)]
+            spotlight = pick_spotlight_ticker(
+                snapshots,
+                preferred_category=preferred_cat,
+                exclude_tickers=recent_tickers,
+            )
             if not spotlight:
                 return {"status": "skipped", "reason": "No market data available"}
 
             stage = "setup"
             arc_id = self.storage.create_arc(
                 ticker=spotlight.ticker,
-                title=f"{spotlight.display_name} Takip Serisi",
+                title=f"{spotlight.display_name} ({spotlight.category}) Takip Serisi",
                 stage=stage,
                 max_steps=4,
                 entry_price=None,
@@ -85,7 +120,7 @@ class BotOrchestrator:
             entry_price = None
         else:
             arc_id = active_arc["id"]
-            spotlight = fetch_ticker_snapshot(active_arc["ticker"])
+            spotlight = snapshots.get(active_arc["ticker"]) or fetch_ticker_snapshot(active_arc["ticker"])
             if not spotlight:
                 return {"status": "skipped", "reason": f"Could not refresh {active_arc['ticker']}"}
 
@@ -119,9 +154,9 @@ class BotOrchestrator:
             arc_context=arc_context,
             entry_price=entry_price,
             headlines=headlines,
+            macro_summary=macro_summary,
         )
 
-        # Generate Feed + Story cards
         feed_img = generate_post_card(
             snapshot=spotlight,
             headline=post.headline,
@@ -165,14 +200,22 @@ class BotOrchestrator:
                 arc_id=arc_id, ticker=spotlight.ticker, media_path=str(story_img), remote_id=story_res.remote_id
             )
 
-        return {"status": "ok", "arc_id": arc_id, "stage": stage, "ticker": spotlight.ticker, "results": results}
+        return {
+            "status": "ok",
+            "arc_id": arc_id,
+            "category": spotlight.category,
+            "stage": stage,
+            "ticker": spotlight.ticker,
+            "results": results,
+        }
 
     def run_daily_chat_poll(self) -> Dict:
-        """Publish a casual daily chat or interactive poll post + story."""
+        """Publish a cross-market (BIST + FX + Emtia + Crypto) community chat or poll."""
         headlines = fetch_market_headlines()
-        bist = fetch_ticker_snapshot("XU100.IS")
-        summary = f"BIST 100: {bist.price:.2f} ({bist.change_1d_pct:+.2f}%)" if bist else "Piyasalar takipte"
-        post = self.ai.generate_daily_chat_or_poll(headlines=headlines, market_summary=summary)
+        snapshots = scan_market(self.settings.watchlist_tickers)
+        macro_summary = build_macro_summary(snapshots)
+        bist = snapshots.get("XU100.IS") or fetch_ticker_snapshot("XU100.IS")
+        post = self.ai.generate_daily_chat_or_poll(headlines=headlines, market_summary=macro_summary)
 
         card = generate_post_card(
             snapshot=bist,
@@ -190,7 +233,7 @@ class BotOrchestrator:
                 media_path=str(card), remote_id=res.remote_id
             )
             results.append(res.__dict__)
-        return {"status": "ok", "type": "chat_poll", "results": results}
+        return {"status": "ok", "type": "chat_poll", "macro_summary": macro_summary, "results": results}
 
     def run_engagement(self) -> Dict:
         """Run safe, rate-limited comment replies / engagement if enabled."""
