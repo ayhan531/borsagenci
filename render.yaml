@@ -9,7 +9,7 @@ services:
       - key: GROQ_API_KEY
         sync: false
       - key: DRY_RUN
-        value: "true"
+        value: "false"
       - key: PUBLISH_MODE
         value: "all"
       - key: ENABLE_META_GRAPH
