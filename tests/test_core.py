@@ -1,11 +1,15 @@
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 import pandas as pd
+from fastapi.testclient import TestClient
 
 from app.ai_engine import GroqAIEngine
 from app.config import Settings
+from app.main import app
 from app.market_data import TickerSnapshot, build_macro_summary, pick_spotlight_ticker
 from app.media_generator import generate_post_card
 from app.orchestrator import BotOrchestrator
+from app.publishers.webhook import WebhookPublisher
 from app.publishers.x_twitter import _fit_tweet_length
 from app.storage import Storage
 
@@ -112,3 +116,36 @@ def test_x_tweet_formatting_and_engagement_dedup(tmp_path: Path):
     assert not db.has_engaged("x_reply", "12345")
     db.log_engagement("x_reply", target_user="ali", target_media_id="12345")
     assert db.has_engaged("x_reply", "12345")
+
+
+def test_webhook_publisher_and_rss_endpoint(tmp_path: Path):
+    img = tmp_path / "sample.png"
+    img.write_bytes(b"PNGDATA")
+
+    mock_resp = MagicMock(status_code=200, text="Accepted")
+    with patch("app.publishers.webhook.httpx.Client") as mock_client_cls:
+        mock_client = mock_client_cls.return_value.__enter__.return_value
+        mock_client.post.return_value = mock_resp
+
+        pub = WebhookPublisher(
+            webhook_url="https://hook.eu2.make.com/test123",
+            public_base_url="https://borsagenci.onrender.com",
+            webhook_secret="sec",
+        )
+        res = pub.publish_rich(
+            post_type="feed",
+            media_path=img,
+            caption="Test IG caption",
+            x_text="Test X tweet",
+            ticker="THYAO.IS",
+            category="BIST",
+        )
+        assert res.success is True
+        sent_json = mock_client.post.call_args.kwargs["json"]
+        assert sent_json["media_url"] == "https://borsagenci.onrender.com/media/sample.png"
+        assert sent_json["x_text"] == "Test X tweet"
+
+    client = TestClient(app)
+    r = client.get("/rss.xml")
+    assert r.status_code == 200
+    assert "<rss version=\"2.0\">" in r.text

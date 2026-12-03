@@ -1,13 +1,17 @@
+import html
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from email.utils import format_datetime
 from pathlib import Path
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Response
 from fastapi.responses import FileResponse
 
 from app.config import settings
 from app.orchestrator import BotOrchestrator
 from app.publishers.meta_graph import MetaGraphPublisher
+from app.publishers.webhook import WebhookPublisher
 from app.publishers.x_twitter import XTwitterPublisher
 from app.scheduler import create_scheduler
 from app.storage import Storage
@@ -29,7 +33,7 @@ async def lifespan(_: FastAPI):
     scheduler.shutdown(wait=False)
 
 
-app = FastAPI(title="BorsaGenç AI Social Manager", version="1.2.0", lifespan=lifespan)
+app = FastAPI(title="BorsaGenç AI Social Manager", version="1.3.0", lifespan=lifespan)
 
 
 def _check_admin(x_admin_token: str | None) -> None:
@@ -65,12 +69,14 @@ def health_meta():
 
 @app.get("/health/social")
 def health_social():
-    """Verify all configured social media connections (Instagram, Facebook Page, X/Twitter)."""
+    """Verify all configured social media connections (Webhook, Meta Graph, X/Twitter)."""
     if settings.dry_run:
         return {"dry_run": True, "note": "Set DRY_RUN=false to activate live publishers"}
     report = {}
     for pub in orchestrator.publishers:
-        if isinstance(pub, MetaGraphPublisher):
+        if isinstance(pub, WebhookPublisher):
+            report["webhook"] = {"ok": bool(pub.webhook_url), "configured": True}
+        elif isinstance(pub, MetaGraphPublisher):
             report["meta"] = pub.verify_connection()
         elif isinstance(pub, XTwitterPublisher):
             report["x_twitter"] = pub.verify_connection()
@@ -88,6 +94,41 @@ def status():
             for j in scheduler.get_jobs()
         ],
     }
+
+
+@app.get("/rss.xml")
+def rss_feed():
+    """RSS 2.0 feed of recent generated posts & media URLs for Zapier/Make/Buffer bridges."""
+    base = settings.public_base_url.rstrip("/")
+    posts = storage.get_recent_posts(limit=15)
+    items_xml = []
+    for p in posts:
+        pid = p["id"]
+        caption = html.escape(p["caption"] or "")
+        title = html.escape((p["ticker"] or "Piyasa") + " - " + (p["post_type"] or "post"))
+        dt = datetime.fromisoformat(p["created_at"]) if p.get("created_at") else datetime.now(timezone.utc)
+        pub_date = format_datetime(dt)
+        enclosure = ""
+        if p.get("media_path"):
+            fname = Path(p["media_path"]).name
+            media_url = f"{base}/media/{fname}"
+            mime = "video/mp4" if fname.endswith(".mp4") else "image/png"
+            enclosure = f'<enclosure url="{html.escape(media_url)}" type="{mime}" length="0"/>'
+        items_xml.append(
+            f"<item><title>{title}</title><description>{caption}</description>"
+            f"<guid isPermaLink=\"false\">borsagenci-{pid}</guid><pubDate>{pub_date}</pubDate>{enclosure}</item>"
+        )
+
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<rss version="2.0"><channel>'
+        f"<title>{html.escape(settings.persona_name)}</title>"
+        f"<link>{html.escape(base)}</link>"
+        "<description>BIST, FX, Emtia ve Kripto Otomatik Paylaşımları</description>"
+        + "".join(items_xml)
+        + "</channel></rss>"
+    )
+    return Response(content=xml, media_type="application/rss+xml")
 
 
 @app.get("/media/{filename}")

@@ -17,6 +17,7 @@ from app.publishers import (
     DryRunPublisher,
     InstagrapiPublisher,
     MetaGraphPublisher,
+    WebhookPublisher,
     XTwitterPublisher,
 )
 from app.storage import Storage
@@ -47,8 +48,17 @@ class BotOrchestrator:
         mode = self.settings.publish_mode.lower()
         use_meta = self.settings.enable_meta_graph or mode in ("all", "meta_graph", "both")
         use_x = self.settings.enable_x or mode in ("all", "x")
+        use_webhook = self.settings.enable_webhook or mode in ("all", "webhook")
         use_ig_unofficial = self.settings.enable_instagrapi or mode in ("instagrapi", "both")
 
+        if use_webhook and self.settings.webhook_url:
+            pubs.append(
+                WebhookPublisher(
+                    webhook_url=self.settings.webhook_url,
+                    public_base_url=self.settings.public_base_url,
+                    webhook_secret=self.settings.webhook_secret,
+                )
+            )
         if use_meta and self.settings.meta_page_access_token:
             pubs.append(
                 MetaGraphPublisher(
@@ -191,6 +201,28 @@ class BotOrchestrator:
 
         results = []
         for pub in self.publishers:
+            if isinstance(pub, WebhookPublisher):
+                mp4 = image_to_reel_mp4(story_img) if as_reel else None
+                media = mp4 if mp4 else feed_img
+                ptype = "reel" if mp4 else "feed"
+                res = pub.publish_rich(
+                    post_type=ptype,
+                    media_path=media,
+                    caption=post.caption,
+                    x_text=post.x_text,
+                    ticker=spotlight.ticker,
+                    category=spotlight.category,
+                    stage=stage,
+                    headline=post.headline,
+                    subtext=post.subtext,
+                )
+                self.storage.log_post(
+                    ptype, res.platform, post.caption, "ok" if res.success else "error",
+                    arc_id=arc_id, ticker=spotlight.ticker, media_path=str(media), remote_id=res.remote_id
+                )
+                results.append(res.__dict__)
+                continue
+
             text_for_pub = (post.x_text or post.caption) if isinstance(pub, XTwitterPublisher) else post.caption
             if as_reel:
                 mp4 = image_to_reel_mp4(story_img)
@@ -244,7 +276,21 @@ class BotOrchestrator:
         )
         results = []
         for pub in self.publishers:
-            if isinstance(pub, XTwitterPublisher):
+            if isinstance(pub, WebhookPublisher):
+                res = pub.publish_rich(
+                    post_type="poll",
+                    media_path=card,
+                    caption=post.caption,
+                    x_text=post.x_text,
+                    ticker="XU100.IS",
+                    category="MAKRO",
+                    stage="chat_poll",
+                    headline=post.headline,
+                    subtext=post.subtext,
+                    poll_question=post.poll_question,
+                    poll_options=post.poll_options,
+                )
+            elif isinstance(pub, XTwitterPublisher):
                 res = pub.publish_story(card, post.x_text or post.caption, poll_options=post.poll_options)
             else:
                 res = pub.publish_story(card, post.caption)

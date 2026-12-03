@@ -2,9 +2,13 @@ services:
   - type: web
     name: borsagenci
     runtime: docker
-    plan: free
+    plan: starter
     region: frankfurt
     healthCheckPath: /health
+    disk:
+      name: borsagenci-data
+      mountPath: /app/data
+      sizeGB: 1
     envVars:
       - key: GROQ_API_KEY
         sync: false
@@ -12,6 +16,8 @@ services:
         value: "false"
       - key: PUBLISH_MODE
         value: "all"
+      - key: ENABLE_WEBHOOK
+        value: "true"
       - key: ENABLE_META_GRAPH
         value: "true"
       - key: ENABLE_X
@@ -20,6 +26,10 @@ services:
         value: "true"
       - key: PUBLIC_BASE_URL
         sync: false
+      - key: WEBHOOK_URL
+        sync: false
+      - key: WEBHOOK_SECRET
+        generateValue: true
       - key: META_PAGE_ACCESS_TOKEN
         sync: false
       - key: META_PAGE_ID

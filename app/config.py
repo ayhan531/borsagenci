@@ -16,10 +16,15 @@ class Settings(BaseSettings):
 
     # Mode & Platform Toggles
     dry_run: bool = True
-    publish_mode: str = "all"  # all | meta_graph | x | instagrapi
+    publish_mode: str = "all"  # all | meta_graph | x | webhook | instagrapi
     enable_meta_graph: bool = True
     enable_x: bool = True
+    enable_webhook: bool = True
     enable_instagrapi: bool = False
+
+    # Webhook Bridge (Make.com / Zapier / n8n -> IG + FB + Buffer/X)
+    webhook_url: str = ""
+    webhook_secret: str = ""
 
     # Meta Graph API (Instagram Business + Facebook Page)
     meta_page_access_token: str = ""
