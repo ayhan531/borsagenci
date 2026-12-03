@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
@@ -11,9 +12,21 @@ from app.market_data import TickerSnapshot
 logger = logging.getLogger(__name__)
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
-FALLBACK_MODELS = ["llama-3.1-8b-instant", "gemma2-9b-it"]
+GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
+FALLBACK_MODELS = ["qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
 
 ARC_STAGES = ["setup", "entry", "update", "exit"]
+
+
+def _parse_json_response(raw: str) -> Dict[str, Any]:
+    cleaned = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
+    try:
+        return json.loads(cleaned)
+    except Exception:
+        match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+        if match:
+            return json.loads(match.group(0))
+        raise
 
 
 @dataclass
@@ -31,10 +44,26 @@ class GeneratedPost:
 class GroqAIEngine:
     """Human-like Turkish market community persona backed by Groq free-tier LLMs."""
 
-    def __init__(self, api_key: str, model: str = "llama-3.3-70b-versatile", persona_name: str = "Mert (BorsaGenç)"):
+    def __init__(self, api_key: str, model: str = "openai/gpt-oss-120b", persona_name: str = "Mert (BorsaGenç)"):
         self.api_key = api_key
         self.model = model
         self.persona_name = persona_name
+
+    def _discover_live_chat_models(self, headers: Dict[str, str]) -> List[str]:
+        """Auto-discover available chat models on Groq if static model IDs change."""
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                resp = client.get(GROQ_MODELS_URL, headers=headers)
+                if resp.status_code != 200:
+                    return []
+                skip = ("whisper", "guard", "orpheus", "safeguard")
+                return [
+                    m["id"]
+                    for m in resp.json().get("data", [])
+                    if isinstance(m.get("id"), str) and not any(s in m["id"].lower() for s in skip)
+                ]
+        except Exception:
+            return []
 
     def _call_groq(self, system_prompt: str, user_prompt: str, json_mode: bool = True) -> Optional[str]:
         if not self.api_key or self.api_key.startswith("gsk_your_"):
@@ -45,8 +74,12 @@ class GroqAIEngine:
             "Content-Type": "application/json",
         }
         models_to_try = [self.model] + [m for m in FALLBACK_MODELS if m != self.model]
+        discovered = False
 
-        for model_name in models_to_try:
+        idx = 0
+        while idx < len(models_to_try):
+            model_name = models_to_try[idx]
+            idx += 1
             for attempt in range(2):
                 payload: Dict[str, Any] = {
                     "model": model_name,
@@ -55,19 +88,26 @@ class GroqAIEngine:
                         {"role": "user", "content": user_prompt},
                     ],
                     "temperature": 0.78,
-                    "max_tokens": 900,
+                    "max_tokens": 2200,
                 }
                 if json_mode:
                     payload["response_format"] = {"type": "json_object"}
                 try:
-                    with httpx.Client(timeout=30.0) as client:
+                    with httpx.Client(timeout=35.0) as client:
                         resp = client.post(GROQ_API_URL, headers=headers, json=payload)
                         if resp.status_code == 200:
-                            return resp.json()["choices"][0]["message"]["content"]
+                            content = resp.json()["choices"][0]["message"].get("content")
+                            if content:
+                                return content
                         if resp.status_code == 429:
                             time.sleep(2.0 * (attempt + 1))
                             continue
                         logger.warning("Groq %s returned %s: %s", model_name, resp.status_code, resp.text[:200])
+                        if resp.status_code in (400, 404) and not discovered:
+                            discovered = True
+                            for live_m in self._discover_live_chat_models(headers):
+                                if live_m not in models_to_try:
+                                    models_to_try.append(live_m)
                         break
                 except Exception as exc:
                     logger.warning("Groq call failed on %s (attempt %d): %s", model_name, attempt + 1, exc)
@@ -132,7 +172,7 @@ class GroqAIEngine:
         raw = self._call_groq(self._system_prompt(), user_prompt, json_mode=True)
         if raw:
             try:
-                parsed = json.loads(raw)
+                parsed = _parse_json_response(raw)
                 return GeneratedPost(
                     badge=str(parsed.get("badge", f"{snapshot.category} {stage.upper()}"))[:22],
                     headline=str(parsed.get("headline", f"{snapshot.display_name} Analiz"))[:60],
@@ -195,7 +235,7 @@ class GroqAIEngine:
         raw = self._call_groq(self._system_prompt(), user_prompt, json_mode=True)
         if raw:
             try:
-                parsed = json.loads(raw)
+                parsed = _parse_json_response(raw)
                 opts = parsed.get("poll_options") or ["BIST", "Altın/FX", "Kripto", "Nakitte Bekle"]
                 return GeneratedPost(
                     badge=str(parsed.get("badge", "PİYASA NABZI"))[:22],
@@ -236,7 +276,7 @@ class GroqAIEngine:
         raw = self._call_groq(self._system_prompt(), user_prompt, json_mode=True)
         if raw:
             try:
-                reply = str(json.loads(raw).get("reply", "")).strip()
+                reply = str(_parse_json_response(raw).get("reply", "")).strip()
                 if reply:
                     return reply
             except Exception:
