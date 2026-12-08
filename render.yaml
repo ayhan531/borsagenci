@@ -12,6 +12,8 @@ services:
     envVars:
       - key: GROQ_API_KEY
         sync: false
+      - key: GROQ_MODEL
+        value: "openai/gpt-oss-120b"
       - key: DRY_RUN
         value: "false"
       - key: PUBLISH_MODE
@@ -25,27 +27,9 @@ services:
       - key: ENABLE_AUTO_ENGAGEMENT
         value: "true"
       - key: PUBLIC_BASE_URL
-        sync: false
-      - key: WEBHOOK_URL
-        sync: false
+        value: "https://borsagenci.onrender.com"
       - key: WEBHOOK_SECRET
         generateValue: true
-      - key: META_PAGE_ACCESS_TOKEN
-        sync: false
-      - key: META_PAGE_ID
-        sync: false
-      - key: IG_BUSINESS_ACCOUNT_ID
-        sync: false
-      - key: X_API_KEY
-        sync: false
-      - key: X_API_SECRET
-        sync: false
-      - key: X_ACCESS_TOKEN
-        sync: false
-      - key: X_ACCESS_TOKEN_SECRET
-        sync: false
-      - key: X_BEARER_TOKEN
-        sync: false
       - key: ADMIN_TOKEN
         generateValue: true
       - key: TIMEZONE
