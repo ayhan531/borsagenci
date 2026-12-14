@@ -203,7 +203,11 @@ def serve_media(filename: str):
     safe_name = Path(filename).name
     file_path = settings.output_dir / safe_name
     if not file_path.exists():
-        raise HTTPException(status_code=404, detail="Media not found")
+        legacy_path = Path("output") / safe_name
+        if legacy_path.exists():
+            file_path = legacy_path
+        else:
+            raise HTTPException(status_code=404, detail="Media not found")
     return FileResponse(file_path)
 
 

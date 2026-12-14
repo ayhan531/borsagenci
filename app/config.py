@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     admin_token: str = ""
     port: int = 8000
     data_dir: Path = Path("data")
-    output_dir: Path = Path("output")
+    output_dir: Path = Path("data/output")
 
     @property
     def watchlist_tickers(self) -> List[str]:
