@@ -149,3 +149,9 @@ def test_webhook_publisher_and_rss_endpoint(tmp_path: Path):
     r = client.get("/rss.xml")
     assert r.status_code == 200
     assert "<rss version=\"2.0\">" in r.text
+    rx = client.get("/rss/x.xml")
+    assert rx.status_code == 200
+    assert "(X)" in rx.text
+    dash = client.get("/dashboard")
+    assert dash.status_code == 200
+    assert "BorsaGenç" in dash.text
