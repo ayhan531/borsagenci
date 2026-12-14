@@ -16,11 +16,15 @@ class Settings(BaseSettings):
 
     # Mode & Platform Toggles
     dry_run: bool = True
-    publish_mode: str = "all"  # all | meta_graph | x | webhook | instagrapi
+    publish_mode: str = "all"  # all | buffer | meta_graph | x | webhook | instagrapi
+    enable_buffer: bool = True
     enable_meta_graph: bool = True
     enable_x: bool = True
     enable_webhook: bool = True
     enable_instagrapi: bool = False
+
+    # Direct Buffer GraphQL API (https://api.buffer.com/graphql)
+    buffer_api_key: str = ""
 
     # Webhook Bridge (Make.com / Zapier / n8n -> IG + FB + Buffer/X)
     webhook_url: str = ""

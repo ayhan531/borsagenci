@@ -18,6 +18,8 @@ services:
         value: "false"
       - key: PUBLISH_MODE
         value: "all"
+      - key: ENABLE_BUFFER
+        value: "true"
       - key: ENABLE_WEBHOOK
         value: "true"
       - key: ENABLE_META_GRAPH

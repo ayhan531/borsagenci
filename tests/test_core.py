@@ -9,6 +9,7 @@ from app.main import app
 from app.market_data import TickerSnapshot, build_macro_summary, pick_spotlight_ticker
 from app.media_generator import generate_post_card
 from app.orchestrator import BotOrchestrator
+from app.publishers.buffer_api import BufferPublisher
 from app.publishers.webhook import WebhookPublisher
 from app.publishers.x_twitter import _fit_tweet_length
 from app.storage import Storage
@@ -155,3 +156,27 @@ def test_webhook_publisher_and_rss_endpoint(tmp_path: Path):
     dash = client.get("/dashboard")
     assert dash.status_code == 200
     assert "BorsaGenç" in dash.text
+
+
+def test_buffer_publisher_channels_and_create_post(tmp_path: Path):
+    img = tmp_path / "chart.png"
+    img.write_bytes(b"PNG")
+    pub = BufferPublisher(api_key="buf_test", public_base_url="https://borsagenci.onrender.com")
+
+    gql_responses = [
+        MagicMock(status_code=200, json=lambda: {"data": {"account": {"id": "acc1", "organizations": [{"id": "org1", "name": "Org"}]}}}),
+        MagicMock(status_code=200, json=lambda: {"data": {"channels": [
+            {"id": "ch_x", "name": "Borsagenci", "service": "twitter", "type": "profile", "isDisconnected": False},
+            {"id": "ch_ig", "name": "borsasayim", "service": "instagram", "type": "business", "isDisconnected": False},
+        ]}}),
+        MagicMock(status_code=200, json=lambda: {"data": {"createPost": {"post": {"id": "p_x", "status": "sent", "channelService": "twitter"}}}}),
+        MagicMock(status_code=200, json=lambda: {"data": {"createPost": {"post": {"id": "p_ig", "status": "sent", "channelService": "instagram"}}}}),
+    ]
+    with patch("app.publishers.buffer_api.httpx.Client") as mock_cls:
+        mock_client = mock_cls.return_value.__enter__.return_value
+        mock_client.post.side_effect = gql_responses
+        res = pub.publish_to_all(img, caption="Uzun IG açıklaması", x_text="Kısa X tweeti", post_type="feed")
+        assert len(res) == 2
+        assert all(r.success for r in res)
+        assert res[0].remote_id == "p_x"
+        assert res[1].remote_id == "p_ig"

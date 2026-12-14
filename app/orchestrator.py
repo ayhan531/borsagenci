@@ -14,6 +14,7 @@ from app.market_data import (
 from app.media_generator import generate_post_card, image_to_reel_mp4
 from app.publishers import (
     BasePublisher,
+    BufferPublisher,
     DryRunPublisher,
     InstagrapiPublisher,
     MetaGraphPublisher,
@@ -46,11 +47,19 @@ class BotOrchestrator:
 
         pubs: List[BasePublisher] = []
         mode = self.settings.publish_mode.lower()
+        use_buffer = self.settings.enable_buffer or mode in ("all", "buffer")
         use_meta = self.settings.enable_meta_graph or mode in ("all", "meta_graph", "both")
         use_x = self.settings.enable_x or mode in ("all", "x")
         use_webhook = self.settings.enable_webhook or mode in ("all", "webhook")
         use_ig_unofficial = self.settings.enable_instagrapi or mode in ("instagrapi", "both")
 
+        if use_buffer and self.settings.buffer_api_key:
+            pubs.append(
+                BufferPublisher(
+                    api_key=self.settings.buffer_api_key,
+                    public_base_url=self.settings.public_base_url,
+                )
+            )
         if use_webhook and self.settings.webhook_url:
             pubs.append(
                 WebhookPublisher(
@@ -201,6 +210,31 @@ class BotOrchestrator:
 
         results = []
         for pub in self.publishers:
+            if isinstance(pub, BufferPublisher):
+                mp4 = image_to_reel_mp4(story_img) if as_reel else None
+                media = mp4 if mp4 else feed_img
+                ptype = "reel" if mp4 else "feed"
+                res_list = pub.publish_to_all(
+                    media_path=media,
+                    caption=post.caption,
+                    x_text=post.x_text,
+                    post_type=ptype,
+                )
+                for r in res_list:
+                    self.storage.log_post(
+                        ptype, r.platform, post.caption, "ok" if r.success else "error",
+                        arc_id=arc_id, ticker=spotlight.ticker, media_path=str(media), remote_id=r.remote_id
+                    )
+                    results.append(r.__dict__)
+                if not as_reel:
+                    story_res = pub.publish_to_all(story_img, "", post_type="story")
+                    for r in story_res:
+                        self.storage.log_post(
+                            "story", r.platform, post.headline, "ok" if r.success else "error",
+                            arc_id=arc_id, ticker=spotlight.ticker, media_path=str(story_img), remote_id=r.remote_id
+                        )
+                continue
+
             if isinstance(pub, WebhookPublisher):
                 mp4 = image_to_reel_mp4(story_img) if as_reel else None
                 media = mp4 if mp4 else feed_img
@@ -276,6 +310,21 @@ class BotOrchestrator:
         )
         results = []
         for pub in self.publishers:
+            if isinstance(pub, BufferPublisher):
+                res_list = pub.publish_to_all(
+                    media_path=card,
+                    caption=post.caption,
+                    x_text=post.x_text,
+                    post_type="story",
+                )
+                for r in res_list:
+                    self.storage.log_post(
+                        "poll_story", r.platform, post.caption, "ok" if r.success else "error",
+                        media_path=str(card), remote_id=r.remote_id
+                    )
+                    results.append(r.__dict__)
+                continue
+
             if isinstance(pub, WebhookPublisher):
                 res = pub.publish_rich(
                     post_type="poll",

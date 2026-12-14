@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 from app.config import settings
 from app.orchestrator import BotOrchestrator
+from app.publishers.buffer_api import BufferPublisher
 from app.publishers.meta_graph import MetaGraphPublisher
 from app.publishers.webhook import WebhookPublisher
 from app.publishers.x_twitter import XTwitterPublisher, _fit_tweet_length
@@ -118,12 +119,14 @@ def health_meta():
 
 @app.get("/health/social")
 def health_social():
-    """Verify all configured social media connections (Webhook, Meta Graph, X/Twitter)."""
+    """Verify all configured social media connections (Buffer API, Webhook, Meta Graph, X/Twitter)."""
     if settings.dry_run:
         return {"dry_run": True, "note": "Set DRY_RUN=false to activate live publishers"}
     report = {}
     for pub in orchestrator.publishers:
-        if isinstance(pub, WebhookPublisher):
+        if isinstance(pub, BufferPublisher):
+            report["buffer"] = pub.verify_connection()
+        elif isinstance(pub, WebhookPublisher):
             report["webhook"] = {"ok": bool(pub.webhook_url), "configured": True}
         elif isinstance(pub, MetaGraphPublisher):
             report["meta"] = pub.verify_connection()
