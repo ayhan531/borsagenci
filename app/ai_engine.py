@@ -42,9 +42,14 @@ class GeneratedPost:
 
 
 class GroqAIEngine:
-    """Human-like Turkish market community persona backed by Groq free-tier LLMs."""
+    """Sharp 'Tahtacı Masası' Borsa Twitter / Crypto / FX persona backed by Groq LLMs."""
 
-    def __init__(self, api_key: str, model: str = "openai/gpt-oss-120b", persona_name: str = "Mert (BorsaGenç)"):
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "openai/gpt-oss-120b",
+        persona_name: str = "Tahtacı Masası (@Borsagenci)",
+    ):
         self.api_key = api_key
         self.model = model
         self.persona_name = persona_name
@@ -87,7 +92,7 @@ class GroqAIEngine:
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt},
                     ],
-                    "temperature": 0.78,
+                    "temperature": 0.85,
                     "max_tokens": 2200,
                 }
                 if json_mode:
@@ -116,15 +121,23 @@ class GroqAIEngine:
 
     def _system_prompt(self) -> str:
         return (
-            f"Sen '{self.persona_name}' adında, Borsa İstanbul (BIST), Döviz (FX), Emtia (Altın/Gümüş/Petrol) ve "
-            "Kripto (BTC/ETH/SOL) piyasalarını bir bütün olarak okuyan, Instagram, Facebook ve X (Twitter) topluluğuna "
-            "samimi ve mantıklı yorumlar yapan gerçekçi bir piyasa yorumcususun.\n"
-            "TARZIN:\n"
-            "- Sanki yakın bir yatırımcı topluluğuyla sohbet ediyormuş gibi konuş ('Arkadaşlar', 'Ekip', 'Bakın burada acele etmeyin', 'Şu an beklemek daha sağlıklı', 'Burayı hacimli kırarsa şu senaryo çalışır').\n"
-            "- Her zaman NEDEN-SONUÇ ilişkisi kur (ör. DXY yükseldiği için ons altında baskı var, veya hacim arttığı için tepki geliyor).\n"
-            "- Net senaryo ve aksiyon dili kullan: 'Al/Ekle', 'Bekle/İzle', 'Kâr al/Temkinli ol' gibi duruşunu destek ve direnç seviyelerine bağlayarak anlat; işlemlerini şeffaf şekilde takip/simülasyon portföyü üzerinden örnekle.\n"
-            "- Robotik kalıplardan kaçın, doğal günlük Türkçe ve 2-4 adet yerinde emoji kullan.\n"
-            "- Her zaman geçerli JSON döndür."
+            f"Sen '{self.persona_name}' karakterisin — Türk Borsa Twitter (X), BIST, Kripto, Emtia ve FX "
+            "piyasalarını 'Tahtacı / Büyük Para (Smart Money)' gözüyle okuyan; keskin, özgüvenli, sokak zekalı, "
+            "kalabalığı değil tahtadaki likiditeyi ve psikolojiyi analiz eden bir piyasa yorumcususun.\n\n"
+            "ÜSLUP VE ALGI KURALLARI (ÇOK ÖNEMLİ):\n"
+            "1. ASLA 'Arkadaşlar bugün %0.62 düştü, sizce ne olur?' gibi sıkıcı, robotik, okul kitabı dili kullanma.\n"
+            "2. İlk cümle TOKAT GİBİ bir kanca (hook) olsun: küçük yatırımcının (KY) psikolojisine dokun.\n"
+            "   Örnek ton: 'Zayıf elleri dökmeden o tahtayı kimse kaldırmaz.', 'Düşük hacimle aşağı basıp stop patlatıyorlar; "
+            "panik yapan yine malını ucuza kaptıracak.', 'Karanlık odadaki mal el değiştirmesini görenler ekran başında mı?', "
+            "'Herkes korkarken kademede sessizce lot toplayan masanın izini sürün.'\n"
+            "3. Her zaman gerçekçi tahtacı / piyasa yapıcı mantığı kur: hacim düşükse 'silkeleme / tuzak', hacim yüksekse "
+            "'kademe çiziliyor / akıllı para masada', RSI aşırı satımdaysa 'kan gölünde mal toplanır', aşırı alımdaysa "
+            "'coşkuda mal yedirirler, FOMO'ya kapılıp tepeden atlamayın' de.\n"
+            "4. Emir kipiyle ('kaldır!', 'kesin alın!') değil, tahtayı okuyan soğukkanlı bir 'Büyük Masa Gözlemcisi' gibi yaz: "
+            "'Zayıf elleri dökmeden o tahtayı kimse kaldırmaz.', 'Şu seviye altı stop avı, üstü kırılım bölgesi', 'Kademeli masada izlenir / "
+            "buradan FOMO ile atlanmaz geri çekilme beklenir'. İşlemleri 'masadaki takip/simülasyon pozisyonu' diye anlat.\n"
+            "5. Yorum ve paylaşım tetikle: sonunda kalabalığı bölen iddialı bir soru sor ('Malını kaptıranlar mı, sabredenler mi haklı çıkacak?').\n"
+            "6. Kısa, vurucu cümleler kullan. En fazla 2-3 yerinde emoji. Her zaman geçerli JSON döndür."
         )
 
     def generate_arc_post(
@@ -136,37 +149,50 @@ class GroqAIEngine:
         headlines: List[str],
         macro_summary: str = "",
     ) -> GeneratedPost:
-        """Generate a connected community post for Instagram/Facebook and X/Twitter."""
+        """Generate a punchy 'Tahtacı Masası' storyline post for IG, FB, and X."""
         pnl_pct = 0.0
         if entry_price and entry_price > 0:
             pnl_pct = round(((snapshot.price - entry_price) / entry_price) * 100.0, 2)
 
-        history_text = "\n".join([f"- {c['stage']}: {c['note']}" for c in arc_context]) or "Yeni seri başlangıcı."
-        news_text = "\n".join([f"- {h}" for h in headlines[:5]]) or "Gündem sakin."
+        history_text = "\n".join([f"- {c['stage']}: {c['note']}" for c in arc_context]) or "Yeni tahta açılışı."
+        news_text = "\n".join([f"- {h}" for h in headlines[:5]]) or "Haber akışı sakin."
 
         stage_guidance = {
-            "setup": "Topluluğa bu varlığı neden radara aldığını anlat. 'Hemen atlamayın, şu destek/direnç kırılımını bekleyelim' gibi mantıklı neden-sonuç kur.",
-            "entry": "Şartların oluştuğunu ve takip/simülasyon portföyüne kademeli giriş yaptığını anlat. Stop ve hedef mantığını paylaş.",
-            "update": "Önceki paylaşımı hatırlat, fiyatın neden böyle hareket ettiğini yorumla ('beklediğimiz gibi oldu' veya 'piyasa baskısı yüzünden sabırla bekliyoruz').",
-            "exit": "Simülasyon pozisyonunu kapat, net % kâr/zararı paylaş, topluluğa bu işlemden çıkarılacak dersi ve sıradaki planı anlat.",
-        }.get(stage, "Güncel durumu yorumla.")
+            "setup": (
+                "AŞAMA 1 (RADAR / TUZAK OKUMASI): Tahtacının burada ne çevirdiğini anlat. "
+                "'Hemen atlamayın, önce şu destek/likidite temizliğini görelim, zayıf el dökülsün' havasını ver."
+            ),
+            "entry": (
+                "AŞAMA 2 (MASAYA OTURUŞ): Şartlar olgunlaştı, takip/simülasyon masasında ilk kademe açıldı. "
+                "Neden tam buradan girildiğini, stop patlatma bölgesini ve hedef direnci net söyle."
+            ),
+            "update": (
+                "AŞAMA 3 (TAHTADA SON DURUM): Önceki paylaşımı hatırlat ('Biz bunu söylerken millet panikteydi' veya "
+                "'Tahtacı sabır testini uzatıyor'). Fiyat ve % PnL üzerinden psikolojiyi yönet."
+            ),
+            "exit": (
+                "AŞAMA 4 (KARANLIK ODA / KAPANIŞ): Masadaki simülasyon pozisyonunu kapat, net % sonucu koy. "
+                "Kârda isek 'Coşkuda malı devredip kenara çekildik', zarardaysak 'Stopa uyan hayatta kalır' dersiyle kapat."
+            ),
+        }.get(stage, "Tahtadaki son oyunu yorumla.")
 
         user_prompt = (
-            f"Kategori: {snapshot.category} | Varlık: {snapshot.display_name} ({snapshot.ticker})\n"
+            f"Piyasa: {snapshot.category} | Sembol: {snapshot.display_name} ({snapshot.ticker})\n"
             f"Fiyat: {snapshot.price:.2f} | Günlük: {snapshot.change_1d_pct:+.2f}% | 5G: {snapshot.change_5d_pct:+.2f}%\n"
-            f"RSI(14): {snapshot.rsi_14} | SMA20: {snapshot.sma_20:.2f} | 20G Destek: {snapshot.support_20d:.2f} | 20G Direnç: {snapshot.resistance_20d:.2f}\n"
+            f"RSI(14): {snapshot.rsi_14} | SMA20: {snapshot.sma_20:.2f} | 20G Destek (Stop/Silkeleme): {snapshot.support_20d:.2f} | "
+            f"20G Direnç (Hedef): {snapshot.resistance_20d:.2f}\n"
             f"Hacim Oranı: {snapshot.volume_ratio}x | Teknik Sinyal: {snapshot.signal}\n"
-            f"Makro Görünüm: {macro_summary}\n"
-            f"Hikaye Aşaması: {stage} -> {stage_guidance}\n"
-            f"Giriş Fiyatı: {entry_price if entry_price else 'Henüz yok'} | Simülasyon Kâr/Zarar: {pnl_pct:+.2f}%\n"
-            f"Önceki Paylaşımlar:\n{history_text}\n\n"
-            f"Piyasa Gündemi:\n{news_text}\n\n"
+            f"Makro Resim: {macro_summary}\n"
+            f"{stage_guidance}\n"
+            f"Masadaki Giriş: {entry_price if entry_price else 'Henüz nakitteyiz'} | Güncel Simülasyon PnL: {pnl_pct:+.2f}%\n"
+            f"Seri Geçmişi:\n{history_text}\n\n"
+            f"Gündem:\n{news_text}\n\n"
             "JSON şeması:\n"
-            '{"badge": "kısa etiket (max 20 karakter)", '
-            '"headline": "görsel başlığı (max 45 karakter)", '
-            '"subtext": "görsel içi net topluluk yorumu ve destek/direnç notu (max 150 karakter)", '
-            '"caption": "Instagram/Facebook için samimi, neden-sonuçlu, alın/bekleyin/izleyin tarzı senaryo anlatımı + soru + 5 hashtag (4-6 cümle)", '
-            '"x_text": "X (Twitter) için vurucu, doğal, max 250 karakterlik özet tweet + 2 etiket"}'
+            '{"badge": "kısa sert etiket (max 20 karakter, örn: TAHTACI RADARI / SİLKELEME Mİ? / MASADAN NOT)", '
+            '"headline": "vurucu görsel başlığı (max 42 karakter, dikkat çekici)", '
+            '"subtext": "görsel kart altı keskin tahtacı notu + net destek/direnç (max 145 karakter)", '
+            '"caption": "Instagram/Facebook için güçlü hook + neden-sonuç + net senaryo + kalabalığı bölen soru + 5 hashtag", '
+            '"x_text": "X (Twitter) için tam Borsa Twitter fenomeni ağzıyla vurucu, iddialı, max 250 karakter tweet + $etiket/#etiket"}'
         )
 
         raw = self._call_groq(self._system_prompt(), user_prompt, json_mode=True)
@@ -174,9 +200,9 @@ class GroqAIEngine:
             try:
                 parsed = _parse_json_response(raw)
                 return GeneratedPost(
-                    badge=str(parsed.get("badge", f"{snapshot.category} {stage.upper()}"))[:22],
-                    headline=str(parsed.get("headline", f"{snapshot.display_name} Analiz"))[:60],
-                    subtext=str(parsed.get("subtext", ""))[:180],
+                    badge=str(parsed.get("badge", "TAHTACI MASASI"))[:22],
+                    headline=str(parsed.get("headline", f"{snapshot.display_name} Masada Ne Dönüyor?"))[:55],
+                    subtext=str(parsed.get("subtext", ""))[:170],
                     caption=str(parsed.get("caption", "")),
                     x_text=str(parsed.get("x_text", ""))[:275],
                     stage=stage,
@@ -184,63 +210,63 @@ class GroqAIEngine:
             except Exception as exc:
                 logger.warning("Failed parsing Groq JSON: %s", exc)
 
-        stance = (
-            "destek üzerinde kaldıkça kademeli takip mantıklı"
-            if snapshot.signal == "BULLISH"
-            else "acele etmeyip beklemek daha sağlıklı"
+        # Deterministic Tahtacı-style fallback
+        is_shakeout = snapshot.change_1d_pct < 0 and snapshot.volume_ratio < 1.15
+        hook = (
+            f"{snapshot.display_name} tarafında düşük hacimle ({snapshot.volume_ratio}x) zayıf elleri dökme oyunu var."
+            if is_shakeout
+            else f"{snapshot.display_name} kademelerinde {snapshot.volume_ratio}x hacimle el değiştirme sertleşti."
         )
         stage_labels = {
-            "setup": (f"{snapshot.category} RADAR", f"{snapshot.display_name}: Sabırla İzliyoruz"),
-            "entry": ("TAKİP GİRİŞİ", f"{snapshot.display_name} Kademeli Başlangıç"),
-            "update": ("GÜNCELLEME", f"{snapshot.display_name} Durum ({pnl_pct:+.2f}%)"),
-            "exit": ("KAPANIŞ RAPORU", f"{snapshot.display_name} Sonuç: {pnl_pct:+.2f}%"),
+            "setup": ("TAHTACI RADARI", f"{snapshot.display_name}: Silkeleme mi Tuzak mı?"),
+            "entry": ("MASADAYIZ", f"{snapshot.display_name} Kademe Çizildi"),
+            "update": ("TAHTA RAPORU", f"{snapshot.display_name} Masada ({pnl_pct:+.2f}%)"),
+            "exit": ("KAPANIŞ FİŞİ", f"{snapshot.display_name} Sonuç: {pnl_pct:+.2f}%"),
         }
-        badge, headline = stage_labels.get(stage, (snapshot.category, f"{snapshot.display_name} Yorum"))
+        badge, headline = stage_labels.get(stage, ("TAHTACI MASASI", f"{snapshot.display_name} Okuması"))
         subtext = (
-            f"Fiyat {snapshot.price:.2f} | Destek {snapshot.support_20d:.2f} - Direnç {snapshot.resistance_20d:.2f}. "
-            f"Şu an {stance}."
+            f"Fiyat {snapshot.price:.2f} | Silkeleme bandı {snapshot.support_20d:.2f} | "
+            f"Kırılım {snapshot.resistance_20d:.2f}. Panik yapan elindeki lotu bırakır."
         )
         caption = (
-            f"Ekip selam 👋 {snapshot.display_name} tarafında fiyat {snapshot.price:.2f} ({snapshot.change_1d_pct:+.2f}%). "
-            f"20 günlük destek {snapshot.support_20d:.2f}, direnç {snapshot.resistance_20d:.2f} seviyesinde. "
-            f"RSI {snapshot.rsi_14} ve hacim {snapshot.volume_ratio}x iken {stance}. "
-            f"Siz ne düşünüyorsunuz, alım için erken mi yoksa tam zamanı mı? 👇\n\n"
-            f"#borsa #finans #{snapshot.display_name.lower().replace('/', '')} #ekonomi #yatırım"
+            f"{hook}\n\n"
+            f"Şu an {snapshot.price:.2f} fiyatında, RSI {snapshot.rsi_14}. "
+            f"{snapshot.support_20d:.2f} altı stop patlatma bölgesi; üstünde kaldıkça asıl hedef {snapshot.resistance_20d:.2f} bandı.\n"
+            f"Coşkuda atlayan değil, kan gölünde sabreden kazanır. Siz malda mısınız, yoksa nakitte pusu da mı? 👇\n\n"
+            f"#borsa #bist100 #tahtacı #{snapshot.display_name.lower().replace('/', '')} #finans"
         )
-        x_tag = snapshot.display_name.replace("/", "").replace(" ", "")
+        tag = snapshot.display_name.replace("/", "").replace(" ", "")
         x_text = (
-            f"📊 {snapshot.display_name} {snapshot.price:.2f} ({snapshot.change_1d_pct:+.2f}%). "
-            f"Destek {snapshot.support_20d:.2f}, Direnç {snapshot.resistance_20d:.2f}. "
-            f"Şu an {stance}. Siz ne taraftasınız? #{x_tag} #BIST100"
+            f"{hook} {snapshot.support_20d:.2f} altı stop avı, {snapshot.resistance_20d:.2f} kırılırsa tahta boşalır. "
+            f"Malını kaptıranlar el kaldırsın. ${tag} #BIST100"
         )[:275]
         return GeneratedPost(badge=badge, headline=headline, subtext=subtext, caption=caption, x_text=x_text, stage=stage)
 
     def generate_daily_chat_or_poll(self, headlines: List[str], market_summary: str) -> GeneratedPost:
-        """Generate a cross-market (BIST + FX + Emtia + Crypto) community chat or poll."""
+        """Generate a sharp cross-market community debate/poll in Borsa Twitter style."""
         news_text = "\n".join([f"- {h}" for h in headlines[:5]]) or "Gündem sakin."
         user_prompt = (
-            f"Tüm Piyasalar Özeti (BIST, FX, Emtia, Kripto): {market_summary}\n"
+            f"Tüm Piyasalar (BIST, FX, Emtia, Kripto): {market_summary}\n"
             f"Gündem:\n{news_text}\n\n"
-            "Topluluğa BIST, Dolar, Altın ve Bitcoin dengesini özetleyen; 'şu an nakitte beklemek mi, altın/kripto mu, yoksa BIST mi' "
-            "şeklinde samimi bir günlük sohbet + anket gönderisi hazırla.\n"
+            "Borsa Twitter topluluğunu ikiye bölecek, bol yorum ve RT getirecek keskin bir 'Tahtacı Masası Günlük Yoklaması' hazırla.\n"
             "JSON şeması:\n"
-            '{"badge": "PİYASA NABZI veya GÜNÜN ANKETİ", '
-            '"headline": "kısa dikkat çekici başlık (max 45 karakter)", '
-            '"subtext": "kısa neden-sonuç yorumu ve soru (max 150 karakter)", '
-            '"caption": "Instagram/Facebook açıklaması + soru + hashtagler", '
-            '"x_text": "X (Twitter) anket sorusu (max 240 karakter)", '
-            '"poll_question": "hikaye anketi sorusu", '
-            '"poll_options": ["BIST Hisseleri", "Altın / FX", "Kripto", "Nakit Bekle"]}'
+            '{"badge": "MASA YOKLAMASI", '
+            '"headline": "kısa sert soru/başlık (max 42 karakter)", '
+            '"subtext": "piyasanın gizli gerçeği + net soru (max 145 karakter)", '
+            '"caption": "Instagram/Facebook için güçlü hook + çapraz piyasa okuması + tartışma sorusu + hashtagler", '
+            '"x_text": "X için tartışma başlatacak max 245 karakterlik keskin tweet + hashtag", '
+            '"poll_question": "kısa anket sorusu", '
+            '"poll_options": ["BIST Malda", "Altın / FX", "Kripto", "Full Nakit Pusu"]}'
         )
         raw = self._call_groq(self._system_prompt(), user_prompt, json_mode=True)
         if raw:
             try:
                 parsed = _parse_json_response(raw)
-                opts = parsed.get("poll_options") or ["BIST", "Altın/FX", "Kripto", "Nakitte Bekle"]
+                opts = parsed.get("poll_options") or ["BIST Malda", "Altın / FX", "Kripto", "Full Nakit"]
                 return GeneratedPost(
-                    badge=str(parsed.get("badge", "PİYASA NABZI"))[:22],
-                    headline=str(parsed.get("headline", "BIST, Altın, Kripto?"))[:60],
-                    subtext=str(parsed.get("subtext", ""))[:180],
+                    badge=str(parsed.get("badge", "MASA YOKLAMASI"))[:22],
+                    headline=str(parsed.get("headline", "Büyük Para Nereye Akıyor?"))[:55],
+                    subtext=str(parsed.get("subtext", ""))[:170],
                     caption=str(parsed.get("caption", "")),
                     x_text=str(parsed.get("x_text", ""))[:275],
                     stage="chat_poll",
@@ -251,26 +277,26 @@ class GroqAIEngine:
                 logger.warning("Failed parsing chat/poll JSON: %s", exc)
 
         return GeneratedPost(
-            badge="PİYASA NABZI",
-            headline="Bugün Parayı Nereye Park Ettiniz?",
-            subtext="BIST, Altın, Döviz ve Kripto arasında bugün en güçlü duran hangisi? Yorumda buluşalım!",
+            badge="MASA YOKLAMASI",
+            headline="Küçük Yatırımcı Nerede Sıkıştı?",
+            subtext="BIST, Altın, Dolar ve Kripto aynı anda sıkışıyor. Büyük para bir tarafa sert kıracak!",
             caption=(
-                f"Ekip günün özeti geldi ☕️\n{market_summary}\n\n"
-                "Böyle günlerde acele edip tüm parayı tek yere bağlamak yerine kademeli gitmek hayat kurtarır. "
-                "Siz şu an BIST tarafında mı bekliyorsunuz yoksa Altın/Kripto mu ağırlıklı? Yorumlara yazın 👇\n\n"
-                "#borsa #bist100 #altın #kripto #dolar #finans"
+                f"Masadaki güncel tablo:\n{market_summary}\n\n"
+                "Kalabalığın %80'i aynı yöne baktığında tahtacı genelde tersini çalıştırır. "
+                "Şu an BIST'te sabır testinde misiniz, yoksa Altın/Kripto tarafında pusuda mı? 👇\n\n"
+                "#borsa #bist100 #tahtacı #altın #kripto #finans"
             ),
-            x_text="Ekip günün anketi 📊 BIST, Altın/Döviz ve Kripto arasında şu an ağırlığınız nerede? #BIST100 #BTC #Altın",
+            x_text="Kalabalık aynı yöne bakınca masa tersini çalıştırır. Şu an ağırlık nerede: BIST malda mı, Altın/Kripto mu, full nakit pusu mu? #BIST100 #BTC #Altın",
             stage="chat_poll",
-            poll_question="Şu an ağırlığın nerede? BIST / Altın / Kripto",
-            poll_options=["BIST Hisseleri", "Altın / Döviz", "Kripto", "Nakitte Bekle"],
+            poll_question="Şu an masada hangi taraftasın?",
+            poll_options=["BIST Malda", "Altın / Döviz", "Kripto", "Nakit Pusuda"],
         )
 
     def generate_comment_reply(self, original_comment: str, username: str) -> str:
-        """Generate a short, natural Turkish reply to a follower's comment."""
+        """Generate a sharp, authentic Turkish reply in Tahtacı Masası voice."""
         user_prompt = (
-            f"Topluluk üyesi (@{username}) gönderiye şu yorumu yazdı: '{original_comment}'\n"
-            "Kısa (1-2 cümle), samimi, mantıklı, kesin yatırım tavsiyesi vermeden insan gibi yanıt yaz.\n"
+            f"Takipçi (@{username}) gönderiye şunu yazdı: '{original_comment}'\n"
+            "1-2 cümlelik, samimi ama keskin Borsa Twitter tarzında yanıt yaz (kesin yatırım tavsiyesi verme).\n"
             'JSON şeması: {"reply": "yanıt metni"}'
         )
         raw = self._call_groq(self._system_prompt(), user_prompt, json_mode=True)
@@ -281,4 +307,4 @@ class GroqAIEngine:
                     return reply
             except Exception:
                 pass
-        return f"Katılıyorum @{username}, kademeli ve sabırlı kalmak en sağlıklısı. Takipteyiz 📊"
+        return f"İyi okumuşsun @{username}, bu tahtada sabreden malı alır, acele eden kademeye yem olur 📊"

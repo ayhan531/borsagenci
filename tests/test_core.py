@@ -72,7 +72,7 @@ def test_category_rotation_and_macro_summary():
 
 def test_media_and_ai_fallback(tmp_path: Path):
     snap = _dummy_snapshot()
-    ai = GroqAIEngine(api_key="", persona_name="Mert (BorsaGenç)")
+    ai = GroqAIEngine(api_key="", persona_name="Tahtacı Masası (@Borsagenci)")
     post = ai.generate_arc_post(
         snap,
         stage="setup",
@@ -82,6 +82,7 @@ def test_media_and_ai_fallback(tmp_path: Path):
         macro_summary="BIST100: 10000 (+1.1%)",
     )
     assert "THYAO" in post.headline
+    assert "silkeleme" in post.caption.lower() or "kademe" in post.caption.lower() or "stop" in post.caption.lower()
 
     feed_path = generate_post_card(
         snapshot=snap,

@@ -51,7 +51,7 @@ class Settings(BaseSettings):
     ig_2fa_seed: str = ""
 
     # Persona & Market
-    persona_name: str = "Mert (BorsaGenç)"
+    persona_name: str = "Tahtacı Masası (@Borsagenci)"
     timezone: str = "Europe/Istanbul"
     watchlist: str = (
         "XU100.IS,THYAO.IS,ASELS.IS,GARAN.IS,AKBNK.IS,EREGL.IS,KCHOL.IS,BIMAS.IS,"
